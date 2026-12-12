@@ -1,95 +1,96 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    function signedIn() {
-      return request.auth != null;
+    function signedIn() { return request.auth != null; }
+    // Custom claim must be assigned only by trusted Firebase Admin SDK code.
+    function isAdmin() { return signedIn() && request.auth.token.admin == true; }
+    function isOwner(uid) { return signedIn() && request.auth.uid == uid; }
+    function isPublishedAndVerified(data) {
+      return data.publicationStatus == 'published'
+        && data.verificationStatus == 'verified';
     }
-
-    function isOwner(uid) {
-      return signedIn() && request.auth.uid == uid;
-    }
-
-    function validCircular(data) {
-      return data.keys().hasOnly([
-          'organization', 'postTitle', 'category', 'grade',
-          'releaseDate', 'applyStartDate', 'applyDeadline',
-          'admitCardDate', 'examDate', 'examType', 'syllabus',
-          'sourceUrl', 'updatedAt'
-        ])
-        && data.keys().hasAll(['organization', 'postTitle', 'category'])
-        && data.organization is string
-        && data.organization.size() > 0
-        && data.organization.size() <= 200
-        && data.postTitle is string
-        && data.postTitle.size() > 0
-        && data.postTitle.size() <= 200
-        && data.category in ['9th-10th', 'Bank', 'Petrobangla', 'BCS-NonCadre', 'Other']
-        && (!('grade' in data) || (data.grade is string && data.grade.size() <= 100))
-        && (!('releaseDate' in data) || data.releaseDate is string)
-        && (!('applyStartDate' in data) || data.applyStartDate is string)
-        && (!('applyDeadline' in data) || data.applyDeadline is string)
-        && (!('admitCardDate' in data) || data.admitCardDate is string)
-        && (!('examDate' in data) || data.examDate is string)
-        && (!('examType' in data) || (data.examType is string && data.examType.size() <= 200))
-        && (!('syllabus' in data) || (data.syllabus is string && data.syllabus.size() <= 10000))
-        && (!('sourceUrl' in data) || (data.sourceUrl is string && data.sourceUrl.size() <= 2000))
-        && (!('updatedAt' in data) || data.updatedAt is string);
-    }
-
     function validTracking(data, circularId) {
-      return data.keys().hasOnly([
-          'circularId', 'status', 'notes', 'admitCardDate', 'examDate', 'updatedAt'
-        ])
-        && data.keys().hasAll(['circularId', 'status', 'notes', 'updatedAt'])
+      return data.keys().hasOnly(['circularId','status','notes','admitCardDate','examDate','appliedAt','updatedAt'])
+        && data.keys().hasAll(['circularId','status','notes','updatedAt'])
         && data.circularId == circularId
-        && data.status in ['Not Applied', 'Applied', 'Admit Downloaded', 'Exam Done']
-        && data.notes is string
-        && data.notes.size() <= 5000
+        && data.status in ['Not Applied','Applied','Admit Downloaded','Exam Done']
+        && data.notes is string && data.notes.size() <= 5000
         && (!('admitCardDate' in data) || data.admitCardDate is string)
         && (!('examDate' in data) || data.examDate is string)
+        && (!('appliedAt' in data) || data.appliedAt == null || data.appliedAt is timestamp)
         && data.updatedAt is string;
+    }
+    function validUserProfile(data, uid) {
+      return data.keys().hasOnly(['uid','displayName','email','targetCategories','themeMode','lang','reminderDaysBefore','createdAt','updatedAt'])
+        && data.keys().hasAll(['uid','displayName','email','targetCategories','themeMode','lang','reminderDaysBefore','updatedAt'])
+        && data.uid == uid
+        && data.displayName is string && data.displayName.size() <= 120
+        && data.email is string && data.email.size() <= 254
+        && data.targetCategories is list && data.targetCategories.size() <= 10
+        && data.themeMode in ['system','light','dark']
+        && data.lang in ['mix','bn','en']
+        && data.reminderDaysBefore is int && data.reminderDaysBefore >= 0 && data.reminderDaysBefore <= 30
+        && data.updatedAt is string
+        && (!('createdAt' in data) || data.createdAt is timestamp);
+    }
+    function validCircular(data) {
+      return data.keys().hasAll(['organization','organizationKey','postTitle','category','sourceId','sourceUrl','sourceDocumentHash','publicationStatus','verificationStatus','extractionMethod','createdAt','updatedAt','revision'])
+        && data.organization is string && data.organization.size() > 0 && data.organization.size() <= 200
+        && data.organizationKey is string
+        && data.postTitle is string && data.postTitle.size() > 0 && data.postTitle.size() <= 200
+        && data.category in ['9th-10th','Bank','Petrobangla','BCS-NonCadre','Other']
+        && data.sourceId is string && data.sourceUrl is string && data.sourceDocumentHash is string
+        && data.publicationStatus in ['pending_review','published','rejected','archived']
+        && data.verificationStatus in ['unverified','verified','needs_correction']
+        && data.extractionMethod in ['manual','gemini','rule_based']
+        && data.createdAt is timestamp && data.updatedAt is timestamp
+        && data.revision is int && data.revision >= 1;
+    }
+    function validNotice(data) {
+      return data.keys().hasAll(['circularId','organization','noticeType','title','sourceId','sourceUrl','sourceDocumentHash','publicationStatus','verificationStatus','createdAt','updatedAt'])
+        && data.circularId is string && data.organization is string
+        && data.noticeType in ['exam_date','admit_card','seat_plan','result','amendment','other']
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 250
+        && data.sourceId is string && data.sourceUrl is string && data.sourceDocumentHash is string
+        && data.publicationStatus in ['pending_review','published','rejected']
+        && data.verificationStatus in ['unverified','verified','needs_correction']
+        && data.createdAt is timestamp && data.updatedAt is timestamp;
     }
 
     match /circulars/{circularId} {
-      // Anyone may view published circulars. Only signed-in users may submit one.
-      allow read: if true;
-      allow create: if signedIn() && validCircular(request.resource.data);
-      // Editing/deleting published records is intentionally disabled until an admin role exists.
-      allow update, delete: if false;
+      allow read: if isAdmin() || isPublishedAndVerified(resource.data);
+      allow create: if isAdmin() && validCircular(request.resource.data);
+      allow update: if isAdmin() && validCircular(request.resource.data);
+      allow delete: if isAdmin();
+      match /history/{historyId} {
+        allow read, write: if isAdmin();
+      }
     }
-
+    match /notices/{noticeId} {
+      allow read: if isAdmin() || isPublishedAndVerified(resource.data);
+      allow create, update: if isAdmin() && validNotice(request.resource.data);
+      allow delete: if isAdmin();
+    }
+    match /sources/{sourceId} {
+      allow read, write: if isAdmin();
+    }
+    match /ingestionRuns/{runId} {
+      allow read, write: if isAdmin();
+    }
     match /users/{uid} {
-      allow read: if isOwner(uid);
-
-      allow create: if isOwner(uid)
-        && request.resource.data.keys().hasOnly([
-          'uid', 'displayName', 'email', 'targetCategories',
-          'themeMode', 'lang', 'reminderDaysBefore', 'updatedAt'
-        ])
-        && request.resource.data.keys().hasAll([
-          'uid', 'displayName', 'email', 'targetCategories',
-          'themeMode', 'lang', 'reminderDaysBefore', 'updatedAt'
-        ])
-        && request.resource.data.uid == uid;
-
+      allow read: if isOwner(uid) || isAdmin();
+      allow create: if isOwner(uid) && validUserProfile(request.resource.data, uid);
       allow update: if isOwner(uid)
         && request.resource.data.uid == resource.data.uid
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'displayName', 'email', 'targetCategories',
-          'themeMode', 'lang', 'reminderDaysBefore', 'updatedAt'
-        ]);
-
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName','email','targetCategories','themeMode','lang','reminderDaysBefore','updatedAt'])
+        && validUserProfile(request.resource.data, uid);
       allow delete: if false;
-
       match /trackedCirculars/{circularId} {
-        allow read: if isOwner(uid);
-        allow create, update: if isOwner(uid)
-          && validTracking(request.resource.data, circularId);
+        allow read: if isOwner(uid) || isAdmin();
+        allow create, update: if isOwner(uid) && validTracking(request.resource.data, circularId);
         allow delete: if isOwner(uid);
       }
     }
-
-    // Deny all collections not explicitly covered above.
     match /{document=**} {
       allow read, write: if false;
     }
