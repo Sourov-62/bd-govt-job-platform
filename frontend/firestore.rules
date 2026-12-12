@@ -1,0 +1,97 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    function validCircular(data) {
+      return data.keys().hasOnly([
+          'organization', 'postTitle', 'category', 'grade',
+          'releaseDate', 'applyStartDate', 'applyDeadline',
+          'admitCardDate', 'examDate', 'examType', 'syllabus',
+          'sourceUrl', 'updatedAt'
+        ])
+        && data.keys().hasAll(['organization', 'postTitle', 'category'])
+        && data.organization is string
+        && data.organization.size() > 0
+        && data.organization.size() <= 200
+        && data.postTitle is string
+        && data.postTitle.size() > 0
+        && data.postTitle.size() <= 200
+        && data.category in ['9th-10th', 'Bank', 'Petrobangla', 'BCS-NonCadre', 'Other']
+        && (!('grade' in data) || (data.grade is string && data.grade.size() <= 100))
+        && (!('releaseDate' in data) || data.releaseDate is string)
+        && (!('applyStartDate' in data) || data.applyStartDate is string)
+        && (!('applyDeadline' in data) || data.applyDeadline is string)
+        && (!('admitCardDate' in data) || data.admitCardDate is string)
+        && (!('examDate' in data) || data.examDate is string)
+        && (!('examType' in data) || (data.examType is string && data.examType.size() <= 200))
+        && (!('syllabus' in data) || (data.syllabus is string && data.syllabus.size() <= 10000))
+        && (!('sourceUrl' in data) || (data.sourceUrl is string && data.sourceUrl.size() <= 2000))
+        && (!('updatedAt' in data) || data.updatedAt is string);
+    }
+
+    function validTracking(data, circularId) {
+      return data.keys().hasOnly([
+          'circularId', 'status', 'notes', 'admitCardDate', 'examDate', 'updatedAt'
+        ])
+        && data.keys().hasAll(['circularId', 'status', 'notes', 'updatedAt'])
+        && data.circularId == circularId
+        && data.status in ['Not Applied', 'Applied', 'Admit Downloaded', 'Exam Done']
+        && data.notes is string
+        && data.notes.size() <= 5000
+        && (!('admitCardDate' in data) || data.admitCardDate is string)
+        && (!('examDate' in data) || data.examDate is string)
+        && data.updatedAt is string;
+    }
+
+    match /circulars/{circularId} {
+      // Anyone may view published circulars. Only signed-in users may submit one.
+      allow read: if true;
+      allow create: if signedIn() && validCircular(request.resource.data);
+      // Editing/deleting published records is intentionally disabled until an admin role exists.
+      allow update, delete: if false;
+    }
+
+    match /users/{uid} {
+      allow read: if isOwner(uid);
+
+      allow create: if isOwner(uid)
+        && request.resource.data.keys().hasOnly([
+          'uid', 'displayName', 'email', 'targetCategories',
+          'themeMode', 'lang', 'reminderDaysBefore', 'updatedAt'
+        ])
+        && request.resource.data.keys().hasAll([
+          'uid', 'displayName', 'email', 'targetCategories',
+          'themeMode', 'lang', 'reminderDaysBefore', 'updatedAt'
+        ])
+        && request.resource.data.uid == uid;
+
+      allow update: if isOwner(uid)
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'displayName', 'email', 'targetCategories',
+          'themeMode', 'lang', 'reminderDaysBefore', 'updatedAt'
+        ]);
+
+      allow delete: if false;
+
+      match /trackedCirculars/{circularId} {
+        allow read: if isOwner(uid);
+        allow create, update: if isOwner(uid)
+          && validTracking(request.resource.data, circularId);
+        allow delete: if isOwner(uid);
+      }
+    }
+
+    // Deny all collections not explicitly covered above.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -60,6 +60,14 @@ export default function AddCircularScreen() {
   };
 
   const handleSave = async () => {
+    if (!user) {
+      Alert.alert(
+        'Login required',
+        'সার্কুলার যোগ করতে Profile ট্যাব থেকে আগে লগইন করুন।'
+      );
+      return;
+    }
+
     if (!organization.trim() || !postTitle.trim()) {
       Alert.alert('Required', 'প্রতিষ্ঠানের নাম ও পদের নাম দিন।');
       return;

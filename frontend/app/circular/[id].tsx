@@ -52,6 +52,9 @@ export default function CircularDetailScreen() {
             if (personal.examDate) setExamDate(personal.examDate);
           }
         }
+      } catch (error) {
+        console.error('Could not load circular details or personal tracking:', error);
+        setCircular(null);
       } finally {
         setLoading(false);
       }

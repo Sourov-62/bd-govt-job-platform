@@ -1,5 +1,6 @@
 import {
   addDoc,
+  collection,
   doc,
   getDoc,
   getDocs,
@@ -37,9 +38,8 @@ export const CircularRepository = {
   async getAllPersonalTracking(
     uid: string
   ): Promise<Record<string, PersonalTrackingDTO>> {
-    const snap = await getDocs(doc(db, 'users', uid).firestore.collection
-      ? (await import('firebase/firestore')).collection(db, 'users', uid, 'trackedCirculars')
-      : (await import('firebase/firestore')).collection(db, 'users', uid, 'trackedCirculars'));
+    const trackedCollection = collection(db, 'users', uid, 'trackedCirculars');
+    const snap = await getDocs(trackedCollection);
     const map: Record<string, PersonalTrackingDTO> = {};
     snap.forEach((d) => {
       map[d.id] = d.data() as PersonalTrackingDTO;

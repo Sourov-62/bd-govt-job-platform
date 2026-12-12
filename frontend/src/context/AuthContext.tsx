@@ -66,17 +66,37 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, async (currentUser) => {
-      setUser(currentUser);
-      if (currentUser) {
-        const p = await ensureUserDoc(currentUser);
-        setProfile(p);
-      } else {
+    let eventId = 0;
+
+    const unsub = onAuthStateChanged(
+      auth,
+      async (currentUser) => {
+        const thisEvent = ++eventId;
+        setUser(currentUser);
         setProfile(null);
+
+        try {
+          if (currentUser) {
+            const nextProfile = await ensureUserDoc(currentUser);
+            if (thisEvent === eventId) setProfile(nextProfile);
+          }
+        } catch (error) {
+          // A denied/offline profile read must not leave the whole app in a loading state.
+          console.error('Could not load the signed-in user profile:', error);
+        } finally {
+          if (thisEvent === eventId) setLoading(false);
+        }
+      },
+      (error) => {
+        console.error('Firebase Auth state listener failed:', error);
+        setLoading(false);
       }
-      setLoading(false);
-    });
-    return unsub;
+    );
+
+    return () => {
+      eventId += 1;
+      unsub();
+    };
   }, []);
 
   useEffect(() => {
