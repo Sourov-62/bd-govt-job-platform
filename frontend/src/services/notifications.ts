@@ -1,14 +1,22 @@
 import { Platform } from 'react-native';
-import * as Notifications from 'expo-notifications';
 
-if (Platform.OS !== 'web') {
-  Notifications.setNotificationHandler({
-    handleNotification: async () => ({
-      shouldShowAlert: true,
-      shouldPlaySound: true,
-      shouldSetBadge: false,
-    }),
-  });
+let handlerConfigured = false;
+
+async function getNativeNotifications() {
+  const Notifications = await import('expo-notifications');
+
+  if (!handlerConfigured) {
+    Notifications.setNotificationHandler({
+      handleNotification: async () => ({
+        shouldShowAlert: true,
+        shouldPlaySound: true,
+        shouldSetBadge: false,
+      }),
+    });
+    handlerConfigured = true;
+  }
+
+  return Notifications;
 }
 
 export async function scheduleReminder(
@@ -17,8 +25,11 @@ export async function scheduleReminder(
   dateStr?: string,
   daysBefore = 1
 ): Promise<string | null> {
+  // Expo push/local notification listeners are not supported by this app on web.
+  // Return before loading expo-notifications so its web-only warning is avoided.
   if (Platform.OS === 'web' || !dateStr) return null;
 
+  const Notifications = await getNativeNotifications();
   const { status } = await Notifications.requestPermissionsAsync();
   if (status !== 'granted') return null;
 
