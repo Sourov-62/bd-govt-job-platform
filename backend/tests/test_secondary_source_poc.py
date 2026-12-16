@@ -87,5 +87,44 @@ class SecondarySourcePOCTests(unittest.TestCase):
         self.assertEqual(set(groups[0]["sources"]), {"live_mcq", "biddabari"})
 
 
+    def test_bd_govt_notice_listing_excludes_tools_and_exam_results(self):
+        source = next(item for item in SOURCES if item["id"] == "bd_govt_notice")
+        html = """
+        <article><a href="/djmu-job-circular/">১৪ পদে জুলাই গণঅভ্যুত্থান অধিদপ্তর নিয়োগ বিজ্ঞপ্তি ২০২৬</a></article>
+        <article><a href="/ssc-result/">SSC Result</a></article>
+        <article><a href="/cv-maker/">CV Maker</a></article>
+        <article><a href="/age-calculator/">Age Calculator</a></article>
+        """
+        items = _listing_items(source, source["listing_urls"][0], html, 10)
+        self.assertEqual(len(items), 1)
+        self.assertIn("নিয়োগ বিজ্ঞপ্তি", items[0].title)
+
+    def test_invalid_grade_numbers_are_rejected_and_title_org_is_used(self):
+        soup = Mock()
+        soup.find_all.return_value = []
+        fields = _extract_fields(
+            "পুলিশ এসআই পদে নিয়োগ। ক্যাডেট সাব-ইন্সপেক্টর পদমর্যাদা ৩২।",
+            "পুলিশ এসআই নিয়োগ বিজ্ঞপ্তি ২০২৬",
+            "https://example.com/post/",
+            soup,
+        )
+        self.assertIsNone(fields["grade"])
+        self.assertEqual(fields["organization"], "পুলিশ এসআই")
+
+    def test_application_link_does_not_select_related_discovery_article(self):
+        from bs4 import BeautifulSoup
+        soup = BeautifulSoup("""
+        <div>
+          <a href="https://web.livemcq.com/blog/another-job-circular">Related circular</a>
+          <a href="https://dgbpo.teletalk.com.bd/">Online Application</a>
+        </div>
+        """, "html.parser")
+        fields = _extract_fields(
+            "ডাক অধিদপ্তর নিয়োগ বিজ্ঞপ্তি", "ডাক অধিদপ্তর নিয়োগ বিজ্ঞপ্তি",
+            "https://web.livemcq.com/blog/post/", soup,
+        )
+        self.assertEqual(fields["application_url"], "https://dgbpo.teletalk.com.bd/")
+
+
 if __name__ == "__main__":
     unittest.main()
