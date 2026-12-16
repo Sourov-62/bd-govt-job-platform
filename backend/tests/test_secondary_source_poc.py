@@ -237,3 +237,176 @@ class SecondarySourcePOCTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def _fields(text, title="নিয়োগ বিজ্ঞপ্তি ২০২৬"):
+    from bs4 import BeautifulSoup
+    return _extract_fields(text, title, "https://example.com/", BeautifulSoup("", "html.parser"))
+
+
+class SecondaryParserDateAccuracyTests(unittest.TestCase):
+    def test_labelled_fee_deadline_is_separate_from_application_deadline(self):
+        f = _fields("আবেদন শুরু: ০৩ ডিসেম্বর ২০২৬\nআবেদনের শেষ তারিখ: ২৩ ডিসেম্বর ২০২৬\n"
+                    "ফি জমা দেওয়ার শেষ তারিখ: ২৬ ডিসেম্বর ২০২৬")
+        self.assertEqual(f["application_deadline"], "2026-12-23")
+        self.assertEqual(f["fee_payment_deadline"], "2026-12-26")
+        self.assertEqual(f["application_periods"], [{"start": "2026-12-03", "deadline": "2026-12-23"}])
+        self.assertNotIn("application_period_count_mismatch", f["validation_flags"])
+
+    def test_inline_exam_fee_deadline_does_not_become_second_period(self):
+        f = _fields("প্রকাশিত: ২৬ নভেম্বর ২০২৬\nআবেদন শুরু: ৩০ নভেম্বর ২০২৬\n"
+                    "আবেদন শেষ: ২৭ ডিসেম্বর ২০২৬\nপরীক্ষার ফি জমার শেষ তারিখ ৩০ ডিসেম্বর ২০২৬")
+        self.assertEqual(f["publication_date"], "2026-11-26")
+        self.assertEqual(f["application_start"], "2026-11-30")
+        self.assertEqual(f["application_deadline"], "2026-12-27")
+        self.assertEqual(f["fee_payment_deadline"], "2026-12-30")
+        self.assertEqual(len(f["application_periods"]), 1)
+
+    def test_word_containing_fee_letters_is_not_a_fee_label(self):
+        f = _fields("অফিস সহকারী পদে আবেদনের শেষ তারিখ ২৬ ডিসেম্বর ২০২৬")
+        self.assertEqual(f["application_deadline"], "2026-12-26")
+        self.assertIsNone(f["fee_payment_deadline"])
+
+    def test_age_cutoff_after_date_is_not_application_start(self):
+        f = _fields("০১ সেপ্টেম্বর ২০২৬ তারিখে প্রার্থীর বয়স ২১ থেকে ৩০ বছর হতে হবে। "
+                    "আবেদন চলবে ০৬ ডিসেম্বর ২০২৬ থেকে ২৬ ডিসেম্বর ২০২৬।")
+        self.assertEqual(f["application_start"], "2026-12-06")
+        self.assertEqual(f["application_deadline"], "2026-12-26")
+
+    def test_age_cutoff_before_date_is_not_application_start(self):
+        f = _fields("বয়স গণনার তারিখ ০১ সেপ্টেম্বর ২০২৬; আবেদন চলবে ০৬ ডিসেম্বর ২০২৬ থেকে ২৬ ডিসেম্বর ২০২৬")
+        self.assertEqual(f["application_periods"], [{"start": "2026-12-06", "deadline": "2026-12-26"}])
+
+    def test_fee_date_in_narrative_sentence_is_not_the_deadline(self):
+        f = _fields("আবেদন চলবে ৩০ নভেম্বর থেকে ২৭ ডিসেম্বর ২০২৬, ফি জমা ৩০ ডিসেম্বর ২০২৬ পর্যন্ত")
+        self.assertEqual(f["application_start"], "2026-11-30")
+        self.assertEqual(f["application_deadline"], "2026-12-27")
+
+    def test_exam_date_after_deadline_label_is_not_a_deadline(self):
+        f = _fields("আবেদনের শেষ তারিখ: ২৬ ডিসেম্বর ২০২৬\nপরীক্ষার তারিখ: ১০ জানুয়ারি ২০২৭")
+        self.assertEqual(f["application_deadline"], "2026-12-26")
+
+
+class SecondaryParserMemorandumDateTests(unittest.TestCase):
+    def test_memorandum_date_is_extracted_but_not_promoted_to_publication_date(self):
+        f = _fields("স্মারক নং ১২.০১.০০০০.০২৩ তারিখ: ০৯ নভেম্বর ২০২৬\n"
+                    "আবেদন শুরু: ১৬ নভেম্বর ২০২৬\nআবেদন শেষ: ১০ ডিসেম্বর ২০২৬")
+        self.assertEqual(f["memorandum_date"], "2026-11-09")
+        self.assertIsNone(f["publication_date"])
+        self.assertIn("publication_date_unconfirmed_memorandum_only", f["validation_flags"])
+        self.assertEqual(f["application_start"], "2026-11-16")
+        self.assertEqual(f["application_deadline"], "2026-12-10")
+
+    def test_memorandum_search_does_not_cross_into_application_section(self):
+        f = _fields("স্মারক নং ১২.০১\nআবেদন শুরুর তারিখ: ১৬ নভেম্বর ২০২৬")
+        self.assertIsNone(f["memorandum_date"])
+        self.assertEqual(f["application_start"], "2026-11-16")
+
+    def test_explicit_publication_date_wins_and_no_memo_only_flag(self):
+        f = _fields("প্রকাশিত: ২৬ নভেম্বর ২০২৬\nস্মারক নং ১২ তারিখ: ২০ নভেম্বর ২০২৬")
+        self.assertEqual(f["publication_date"], "2026-11-26")
+        self.assertEqual(f["memorandum_date"], "2026-11-20")
+        self.assertNotIn("publication_date_unconfirmed_memorandum_only", f["validation_flags"])
+
+    def test_circular_date_label_is_publication_date(self):
+        f = _fields("বিজ্ঞপ্তির তারিখ: ০৫ নভেম্বর ২০২৬\nআবেদন শুরু: ১০ নভেম্বর ২০২৬")
+        self.assertEqual(f["publication_date"], "2026-11-05")
+        self.assertEqual(f["application_start"], "2026-11-10")
+
+    def test_memorandum_date_with_bengali_calendar_prefix(self):
+        f = _fields("স্মারক নং ১২ তারিখ: ২৫ কার্তিক ১৪৩৩ বঙ্গাব্দ / ০৯ নভেম্বর ২০২৬ খ্রিষ্টাব্দ")
+        self.assertEqual(f["memorandum_date"], "2026-11-09")
+
+
+class SecondaryParserVacancyCountTests(unittest.TestCase):
+    def test_title_category_count_is_not_vacancy_count(self):
+        f = _fields("২৮টি পদে মোট ১৫৫ জনকে নিয়োগ দেওয়া হবে।",
+                    "সংসদ সচিবালয়ে ২৮ পদে ১৫৫ জনের নিয়োগ বিজ্ঞপ্তি ২০২৬")
+        self.assertEqual(f["vacancies"], 155)
+        self.assertEqual(f["position_count"], 28)
+        self.assertEqual(f["evidence"]["title_vacancy"], 155)
+        self.assertNotIn("vacancy_title_detail_mismatch", f["validation_flags"])
+
+    def test_vacancy_comes_from_title_when_body_has_none_and_is_flagged(self):
+        f = _fields("আবেদন শুরু: ১০ নভেম্বর ২০২৬", "মৎস্য গবেষণা ইনস্টিটিউটে ১১ পদে ৮১ জন নিয়োগ ২০২৬")
+        self.assertEqual(f["vacancies"], 81)
+        self.assertEqual(f["position_count"], 11)
+        self.assertIn("vacancy_from_title_only", f["validation_flags"])
+
+    def test_category_and_vacancy_from_body_text_only(self):
+        f = _fields("সর্বমোট ১১ পদে ৮১ জন নিয়োগ", "একটি নিয়োগ বিজ্ঞপ্তি ২০২৬")
+        self.assertEqual((f["vacancies"], f["position_count"]), (81, 11))
+        self.assertNotIn("vacancy_from_title_only", f["validation_flags"])
+
+    def test_real_mismatch_between_title_and_body_is_still_flagged(self):
+        f = _fields("মোট পদসংখ্যা: ১৫০ জন", "সংসদ সচিবালয়ে ২৮ পদে ১৫৫ জনের নিয়োগ ২০২৬")
+        self.assertEqual(f["vacancies"], 150)
+        self.assertIn("vacancy_title_detail_mismatch", f["validation_flags"])
+
+    def test_category_count_larger_than_vacancies_is_ignored(self):
+        f = _fields("আবেদন শুরু: ১০ নভেম্বর ২০২৬", "১০ পদে ৫ জন নিয়োগ ২০২৬")
+        self.assertIsNone(f["position_count"])
+
+
+class SecondaryParserOrganizationTests(unittest.TestCase):
+    def test_list_of_job_titles_is_not_an_organization(self):
+        f = _fields("প্রতিষ্ঠান: সহকারী পরিচালক, গোয়েন্দা সহকারী, ট্রেড ইন্সট্রাক্টর",
+                    "জাতীয় নিরাপত্তা গোয়েন্দা অধিদপ্তর (NSI) নিয়োগ বিজ্ঞপ্তি ২০২৬")
+        self.assertEqual(f["organization"], "জাতীয় নিরাপত্তা গোয়েন্দা অধিদপ্তর (NSI)")
+        self.assertIn("organization_candidate_rejected", f["validation_flags"])
+
+    def test_two_position_words_without_commas_are_rejected(self):
+        f = _fields("প্রতিষ্ঠান: সহকারী পরিচালক ও উপসহকারী প্রকৌশলী", "নিয়োগ বিজ্ঞপ্তি ২০২৬")
+        self.assertIsNone(f["organization"])
+
+    def test_eligibility_sentence_is_not_an_organization(self):
+        f = _fields("প্রতিষ্ঠান: প্রার্থীর বয়স ২১ বছর হতে হবে", "নিয়োগ বিজ্ঞপ্তি ২০২৬")
+        self.assertIsNone(f["organization"])
+        self.assertIn("organization_candidate_rejected", f["validation_flags"])
+
+    def test_valid_labelled_organization_is_kept(self):
+        f = _fields("প্রতিষ্ঠান: বাংলাদেশ ব্যাংক", "নিয়োগ বিজ্ঞপ্তি ২০২৬")
+        self.assertEqual(f["organization"], "বাংলাদেশ ব্যাংক")
+        self.assertNotIn("organization_candidate_rejected", f["validation_flags"])
+
+    def test_title_fallback_drops_vacancy_phrase(self):
+        f = _fields("আবেদন শুরু: ১২ নভেম্বর ২০২৬", "সংসদ সচিবালয়ে ২৮ পদে ১৫৫ জনের নিয়োগ বিজ্ঞপ্তি ২০২৬")
+        self.assertIn("সংসদ সচিবালয়", f["organization"])
+        self.assertNotIn("১৫৫", f["organization"])
+        self.assertNotIn("পদে", f["organization"])
+
+
+class SecondaryParserCompositeAndNoiseTests(unittest.TestCase):
+    def test_article_with_two_circulars_keeps_both_windows_and_is_flagged(self):
+        f = _fields(
+            "প্রকাশিত: ২৬ নভেম্বর ২০২৬\nআবেদন শুরু: ৩০ নভেম্বর ২০২৬\nআবেদন শেষ: ২৭ ডিসেম্বর ২০২৬\n"
+            "প্রকাশিত: ১৫ ডিসেম্বর ২০২৬\nআবেদন শুরু: ২১ ডিসেম্বর ২০২৬\nআবেদন শেষ: ১৭ জানুয়ারি ২০২৭")
+        self.assertEqual(f["application_periods"], [
+            {"start": "2026-11-30", "deadline": "2026-12-27"},
+            {"start": "2026-12-21", "deadline": "2027-01-17"},
+        ])
+        self.assertEqual(f["publication_dates"], ["2026-11-26", "2026-12-15"])
+        self.assertIsNone(f["publication_date"])
+        self.assertIn("composite_article_review_required", f["validation_flags"])
+        self.assertTrue(f["review_required"])
+
+    def test_single_clean_circular_does_not_require_review(self):
+        f = _fields("প্রতিষ্ঠান: বাংলাদেশ ব্যাংক\nআবেদন শুরু: ৩০ নভেম্বর ২০২৬\nআবেদন শেষ: ২৭ ডিসেম্বর ২০২৬")
+        self.assertEqual(f["validation_flags"], [])
+        self.assertFalse(f["review_required"])
+
+    def test_any_validation_flag_requires_review(self):
+        f = _fields("পদসমূহ গ্রেড-৪ এবং গ্রেড-১০।")
+        self.assertTrue(f["review_required"])
+
+    def test_comment_and_related_sections_are_not_parsed(self):
+        html = """<html><body><article><h1>একটি নিয়োগ বিজ্ঞপ্তি ২০২৬</h1>
+        <p>আবেদন শুরু: ১৬ নভেম্বর ২০২৬</p><p>আবেদন শেষ: ১০ ডিসেম্বর ২০২৬</p>
+        <section id="comments"><p>আবেদনের শেষ তারিখ: ০১ জানুয়ারি ২০২৭</p></section>
+        <div class="related-posts"><a href="https://web.livemcq.com/blog/other">আবেদন করুন অন্য</a>
+        <p>আবেদন শেষ: ০২ জানুয়ারি ২০২৭</p></div></article></body></html>"""
+        item = ListingItem("live_mcq", "Live MCQ", "t", "https://web.livemcq.com/blog/category/job-circular",
+                           "https://web.livemcq.com/blog/x", "")
+        record = _parse_detail(item, html, "https://web.livemcq.com/blog/x")
+        self.assertEqual(record["application_periods"], [{"start": "2026-11-16", "deadline": "2026-12-10"}])
+        self.assertIsNone(record["application_url"])
