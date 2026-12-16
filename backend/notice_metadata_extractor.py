@@ -102,7 +102,7 @@ def extract_notice_metadata(text: str) -> NoticeMetadata:
             if 4 <= len(line) <= 180
             and not _ORG_RE.search(line)
             and not _DATE_LABEL_RE.search(line)
-            and not _EXAM_LABEL_RE.search(line)
+            and not _DATE_RE.search(line)
         ),
         None,
     )
