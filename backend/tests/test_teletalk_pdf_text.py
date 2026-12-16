@@ -86,7 +86,7 @@ class TeletalkPDFTextTests(unittest.TestCase):
         self.assertIn("বাংলাদেশ", extracted.text)
         self.assertEqual(extracted.ocr_status, "completed")
 
-    def test_ocr_is_not_called_when_bangla_text_already_exists(self):
+    def test_ocr_is_attempted_for_blank_text_layer(self):
         writer = PdfWriter()
         writer.add_blank_page(width=300, height=300)
         output = BytesIO()
