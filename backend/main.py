@@ -5,17 +5,30 @@ import logging
 from seed_sources import seed_sources
 from source_registry import OFFICIAL_SOURCES
 from source_scanner import SourceScanError, scan_source
+from teletalk_adapter import TeletalkAPIError, fetch_teletalk_records
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="BD Govt Job Tracker backend utilities")
-    parser.add_argument("command", choices=["seed-sources", "scan-sources"])
+    parser.add_argument("command", choices=["seed-sources", "scan-sources", "scan-teletalk"])
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 
     if args.command == "seed-sources":
         count = seed_sources()
         logging.info("Source registry ready: %s source records processed.", count)
+    elif args.command == "scan-teletalk":
+        try:
+            result = fetch_teletalk_records()
+            logging.info("Teletalk jobs: %s reported; %s received; %s candidates built.", result.job_count_reported, result.job_records_received, len(result.candidates))
+            logging.info("Teletalk notices: %s reported; %s received.", result.notice_count_reported, len(result.notices))
+            for candidate in result.candidates[:10]:
+                logging.info("[%s] %s | %s | deadline=%s | vacancies=%s", candidate.sourceId, candidate.organization, candidate.postTitle, candidate.applyDeadline, candidate.vacancies)
+            if result.skipped_candidates:
+                logging.warning("Skipped %s invalid candidates.", len(result.skipped_candidates))
+            logging.info("Read-only scan complete. No Firestore writes performed.")
+        except TeletalkAPIError as exc:
+            logging.error("Teletalk API scan failed: %s", exc)
     elif args.command == "scan-sources":
         total = 0
         for source in OFFICIAL_SOURCES:
