@@ -9,13 +9,20 @@ from source_scanner import SourceScanError, scan_source
 from teletalk_adapter import TeletalkAPIError, fetch_teletalk_records
 from teletalk_notice_adapter import build_notice_candidates
 from teletalk_pdf import TeletalkPDFError, validate_teletalk_pdf
+from teletalk_pdf_text import TeletalkPDFExtractionError, extract_teletalk_pdf_text
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="BD Govt Job Tracker backend utilities")
     parser.add_argument(
         "command",
-        choices=["seed-sources", "scan-sources", "scan-teletalk", "validate-teletalk-pdfs"],
+        choices=[
+            "seed-sources",
+            "scan-sources",
+            "scan-teletalk",
+            "validate-teletalk-pdfs",
+            "extract-teletalk-notices",
+        ],
     )
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
@@ -24,7 +31,7 @@ def main() -> None:
         count = seed_sources()
         logging.info("Source registry ready: %s source records processed.", count)
 
-    elif args.command in ("scan-teletalk", "validate-teletalk-pdfs"):
+    elif args.command in ("scan-teletalk", "validate-teletalk-pdfs", "extract-teletalk-notices"):
         try:
             result = fetch_teletalk_records()
             notice_candidates = build_notice_candidates(result.notices)
@@ -64,7 +71,7 @@ def main() -> None:
                     logging.warning("Skipped %s invalid candidates.", len(result.skipped_candidates))
                 logging.info("Read-only scan complete. No Firestore writes performed.")
 
-            else:
+            elif args.command == "validate-teletalk-pdfs":
                 checked = 0
                 valid = 0
                 skipped = 0
@@ -93,6 +100,47 @@ def main() -> None:
                     valid,
                     checked - valid,
                     skipped,
+                )
+
+            else:
+                processed = 0
+                text_pages = 0
+                likely_scanned = 0
+                failed = 0
+                for notice in notice_candidates:
+                    if not notice.pdfUrl:
+                        logging.warning("[notice:%s] No safe PDF URL; skipped.", notice.externalNoticeId)
+                        continue
+                    try:
+                        pdf = validate_teletalk_pdf(str(notice.pdfUrl))
+                        extracted = extract_teletalk_pdf_text(pdf)
+                        processed += 1
+                        text_pages += extracted.pages_with_text
+                        if extracted.is_likely_scanned:
+                            likely_scanned += 1
+                        logging.info(
+                            "[notice:%s] pages=%s | text_pages=%s | likely_scanned=%s | sha256=%s",
+                            notice.externalNoticeId,
+                            extracted.page_count,
+                            extracted.pages_with_text,
+                            extracted.is_likely_scanned,
+                            pdf.sha256,
+                        )
+                        preview = extracted.text[:1200].strip()
+                        if preview:
+                            logging.info("[notice:%s] TEXT PREVIEW BEGIN\n%s\nTEXT PREVIEW END", notice.externalNoticeId, preview)
+                        else:
+                            logging.info("[notice:%s] No selectable text found; OCR would be a separate future step.", notice.externalNoticeId)
+                    except (TeletalkPDFError, TeletalkPDFExtractionError) as exc:
+                        failed += 1
+                        logging.warning("[notice:%s] Extraction failed: %s", notice.externalNoticeId, exc)
+                    time.sleep(0.25)
+                logging.info(
+                    "Text extraction summary: %s processed; %s failed; %s likely scanned/image-only; %s pages contained selectable text. No Firestore writes performed.",
+                    processed,
+                    failed,
+                    likely_scanned,
+                    text_pages,
                 )
 
         except TeletalkAPIError as exc:
