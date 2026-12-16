@@ -41,31 +41,32 @@ class TeletalkAdapterTests(unittest.TestCase):
         self.assertIsNone(candidate.vacancies)
 
     def test_fetch_all_pages_deduplicates_job_ids(self):
-        session = Mock()
-        session.get.side_effect = [
-            Mock(
-                status_code=200,
-                json=lambda: {"status": "success", "data": [
-                    {"job_id": "A"}, {"job_id": "B"}
-                ], "count": 3},
-            ),
-            Mock(
-                status_code=200,
-                json=lambda: {"status": "success", "data": [
-                    {"job_id": "B"}, {"job_id": "C"}
-                ], "count": 3},
-            ),
-            Mock(
-                status_code=200,
-                json=lambda: {"status": "success", "data": [], "count": 3},
-            ),
+        # The live API returns full pages of 20, followed by a short final page.
+        first_page = [{"job_id": f"GJOB{i:03d}"} for i in range(1, 21)]
+        second_page = [
+            {"job_id": "GJOB020"},  # Duplicate from page one.
+            {"job_id": "GJOB021"},
         ]
-        # fetch_all_pages calls raise_for_status() and json() on each response.
-        for response in session.get.side_effect:
+
+        responses = []
+        for records in (first_page, second_page):
+            response = Mock()
             response.raise_for_status = Mock()
+            response.json.return_value = {
+                "status": "success",
+                "data": records,
+                "count": 21,
+            }
+            responses.append(response)
+
+        session = Mock()
+        session.get.side_effect = responses
+
         records, total = fetch_all_pages(session, "govt-jobs/list", max_pages=5)
-        self.assertEqual(total, 3)
-        self.assertEqual([item["job_id"] for item in records], ["A", "B", "C"])
+        self.assertEqual(total, 21)
+        self.assertEqual(len(records), 21)
+        self.assertEqual(len({item["job_id"] for item in records}), 21)
+        self.assertEqual(session.get.call_count, 2)
 
 
 if __name__ == "__main__":
