@@ -297,7 +297,7 @@ def _extract_fields(text: str, title: str, source_url: str, soup: BeautifulSoup)
                 pass
 
     grade = None
-    grade_match = re.search(r"(?:গ্রেড|grade)\\s*[-ঃ:]?\\s*(\\d{1,2})(?:\\s*(?:থেকে|হতে|to|-)\\s*(\\d{1,2}))?", normal, re.I)
+    grade_match = re.search(r"(?:গ্রেড|grade)\s*[-ঃ:]?\s*(\d{1,2})(?:\s*(?:থেকে|হতে|to|-)\s*(\d{1,2}))?", normal, re.I)
     if grade_match:
         first_grade = int(grade_match.group(1))
         second_grade = int(grade_match.group(2)) if grade_match.group(2) else None
@@ -309,14 +309,14 @@ def _extract_fields(text: str, title: str, source_url: str, soup: BeautifulSoup)
             grade_match = None
 
     organization = None
-    org_match = re.search(r"(?:প্রতিষ্ঠান|সংস্থা|organization)\\s*[:：]\\s*([^\\n।|]{3,120})", text, re.I)
+    org_match = re.search(r"(?:প্রতিষ্ঠান|সংস্থা|organization)\s*[:：]\s*([^\n।|]{3,120})", text, re.I)
     if org_match:
         organization = _clean_text(org_match.group(1))[:160]
     if organization is None:
         # Use only an explicit recruiting-organization prefix in the title.
         title_prefix = re.split(r"নিয়োগ বিজ্ঞপ্তি|নিয়োগ বিজ্ঞপ্তি|Recruitment Circular|Job Circular", title, maxsplit=1, flags=re.I)[0]
-        title_prefix = re.sub(r"^[\\d০-৯,\\s|:：-]*(?:পদে\\s*)?", "", title_prefix).strip(" |:-–")
-        if 3 <= len(title_prefix) <= 100 and not re.search(r"\\b(?:job|circular|202[0-9])\\b", title_prefix, re.I):
+        title_prefix = re.sub(r"^[\d০-৯,\s|:：-]*(?:পদে\s*)?", "", title_prefix).strip(" |:-–")
+        if 3 <= len(title_prefix) <= 100 and not re.search(r"\b(?:job|circular|202[0-9])\b", title_prefix, re.I):
             organization = title_prefix[:160]
 
     application_url = None
