@@ -103,7 +103,7 @@ class SecondarySourcePOCTests(unittest.TestCase):
         soup = Mock()
         soup.find_all.return_value = []
         fields = _extract_fields(
-            "পুলিশ এসআই পদে নিয়োগ। ক্যাডেট সাব-ইন্সপেক্টর পদমর্যাদা ৩২।",
+            "পুলিশ এসআই পদে নিয়োগ। গ্রেড-৩২।",
             "পুলিশ এসআই নিয়োগ বিজ্ঞপ্তি ২০২৬",
             "https://example.com/post/",
             soup,
