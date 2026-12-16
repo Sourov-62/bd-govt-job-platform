@@ -92,7 +92,7 @@ class SecondarySourcePOCTests(unittest.TestCase):
 অনলাইন আবেদন শেষ:
 ২৭ ডিসেম্বর ২০২৬ ও ১৭ জানুয়ারি ২০২৭ রাত ১১:৫৯ মিনিট।"""
         fields = _extract_fields(text, "বাংলাদেশ ব্যাংক নিয়োগ বিজ্ঞপ্তি ২০২৬", "https://example.com/", BeautifulSoup("", "html.parser"))
-        self.assertEqual([x["value"] for x in fields["application_start"] and fields["evidence"]["application_start"]], ["2026-11-30", "2026-12-21"])
+        self.assertEqual([x["value"] for x in fields["evidence"]["application_start"]], ["2026-11-30", "2026-12-21"])
         self.assertEqual([x["value"] for x in fields["evidence"]["application_deadline"]], ["2026-12-27", "2027-01-17"])
         self.assertEqual(len(fields["application_periods"]), 2)
         self.assertNotIn("application_period_count_mismatch", fields["validation_flags"])
@@ -137,6 +137,21 @@ class SecondarySourcePOCTests(unittest.TestCase):
         result = _parse_detail(item, html, item.detail_url)
         self.assertEqual(result["source_post_date"], "2026-12-16")
         self.assertEqual(result["publication_date"], "2026-11-20")
+
+
+    def test_generic_organization_homepage_is_not_application_url(self):
+        from bs4 import BeautifulSoup
+        soup = BeautifulSoup("""
+        <div>
+          <a href="https://www.banbeis.gov.bd/">আবেদন সংক্রান্ত তথ্য</a>
+          <a href="https://banbeis.teletalk.com.bd/">Online Application</a>
+        </div>
+        """, "html.parser")
+        fields = _extract_fields(
+            "ব্যানবেইস নিয়োগ বিজ্ঞপ্তি", "ব্যানবেইস নিয়োগ বিজ্ঞপ্তি ২০২৬",
+            "https://web.livemcq.com/blog/post/", soup,
+        )
+        self.assertEqual(fields["application_url"], "https://banbeis.teletalk.com.bd/")
 
     def test_duplicate_groups_match_same_normalised_title(self):
         records = [
