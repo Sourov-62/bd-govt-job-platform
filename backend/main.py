@@ -33,7 +33,7 @@ def main() -> None:
         count = seed_sources()
         logging.info("Source registry ready: %s source records processed.", count)
 
-    elif args.command in ("scan-teletalk", "validate-teletalk-pdfs", "extract-teletalk-notices"):
+    elif args.command in ("scan-teletalk", "validate-teletalk-pdfs", "extract-teletalk-notices", "extract-teletalk-metadata"):
         try:
             result = fetch_teletalk_records()
             notice_candidates = build_notice_candidates(result.notices)
@@ -104,7 +104,7 @@ def main() -> None:
                     skipped,
                 )
 
-            else:
+            elif args.command == "extract-teletalk-notices":
                 processed = 0
                 text_pages = 0
                 likely_scanned = 0
