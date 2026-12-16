@@ -53,12 +53,13 @@ def main() -> None:
             if args.command == "scan-teletalk":
                 for notice in notice_candidates[:5]:
                     logging.info(
-                        "[notice:%s] %s | type=%s | date=%s | pdf=%s",
+                        "[notice:%s] %s | type=%s | date=%s | attachment_type=%s | attachment=%s",
                         notice.externalNoticeId,
                         notice.title,
                         notice.noticeType.value,
                         notice.noticeDate,
-                        notice.pdfUrl,
+                        notice.attachmentType,
+                        notice.attachmentUrl,
                     )
                 for candidate in result.candidates[:10]:
                     logging.info(
@@ -152,8 +153,24 @@ def main() -> None:
             elif args.command == "extract-teletalk-metadata":
                 processed = 0
                 failed = 0
+                image_only = 0
+                skipped = 0
                 for notice in notice_candidates:
-                    if not notice.pdfUrl:
+                    if notice.attachmentType == "image":
+                        image_only += 1
+                        logging.info(
+                            "[notice:%s] Image attachment detected; retained for admin review; OCR not attempted | url=%s",
+                            notice.externalNoticeId,
+                            notice.attachmentUrl,
+                        )
+                        continue
+                    if notice.attachmentType != "pdf" or not notice.pdfUrl:
+                        skipped += 1
+                        logging.info(
+                            "[notice:%s] No supported PDF attachment; skipped | attachment_type=%s",
+                            notice.externalNoticeId,
+                            notice.attachmentType,
+                        )
                         continue
                     try:
                         pdf = validate_teletalk_pdf(str(notice.pdfUrl))
@@ -180,9 +197,11 @@ def main() -> None:
                         logging.warning("[notice:%s] Metadata extraction failed: %s", notice.externalNoticeId, exc)
                     time.sleep(0.25)
                 logging.info(
-                    "Metadata extraction summary: %s processed; %s failed. Results are suggestions for admin review only; no Firestore writes performed.",
+                    "Metadata extraction summary: %s PDFs processed; %s failed; %s image attachments retained for admin review; %s unsupported/missing attachments skipped. No Firestore writes performed.",
                     processed,
                     failed,
+                    image_only,
+                    skipped,
                 )
 
         except TeletalkAPIError as exc:
