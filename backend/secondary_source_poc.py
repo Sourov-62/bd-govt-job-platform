@@ -318,12 +318,23 @@ def _date_tokens(text: str, default_year: int | None = None) -> list[dict[str, s
 def _labelled_dates(text: str, labels: tuple[str, ...], default_year: int | None = None) -> list[dict[str, str]]:
     lines = text.splitlines()
     found: list[dict[str, str]] = []
+    all_date_labels = (
+        "প্রকাশের তারিখ", "বিজ্ঞপ্তি প্রকাশ", "প্রকাশিত", "published", "publication date",
+        "অনলাইন আবেদন শুরু", "আবেদন শুরু", "আবেদনের শুরুর তারিখ", "আবেদন শুরুর তারিখ",
+        "application start", "application begins", "অনলাইন আবেদন শেষ", "আবেদনের শেষ তারিখ",
+        "আবেদনের শেষ", "আবেদন শেষ", "শেষ তারিখ", "deadline", "last date",
+    )
     for index, line in enumerate(lines):
         lowered = line.lower()
         if not any(label.lower() in lowered for label in labels):
             continue
-        # Labels and values are frequently separate table rows / HTML blocks.
-        window = " ".join(lines[index:index + 3])[:260]
+        # Labels and values may be separate table rows. Stop before the next field label.
+        window_lines = [line]
+        for following in lines[index + 1:index + 3]:
+            if any(marker.lower() in following.lower() for marker in all_date_labels):
+                break
+            window_lines.append(following)
+        window = " ".join(window_lines)[:260]
         dates = _date_tokens(window, default_year)
         for date in dates:
             if date["value"] not in {item["value"] for item in found}:
@@ -362,7 +373,7 @@ def _extract_fields(text: str, title: str, source_url: str, soup: BeautifulSoup)
     # Narrative ranges such as "আবেদন চলবে ৩০ নভেম্বর থেকে ২৭ ডিসেম্বর ২০২৬".
     if not start_dates or not deadline_dates:
         for line in text.splitlines():
-            if re.search(r"আবেদন\\s*(?:চলবে|করতে পারবেন|গ্রহণ করা হবে)", line):
+            if re.search(r"আবেদন\s*(?:চলবে|করতে পারবেন|গ্রহণ করা হবে)", line):
                 dates = _date_tokens(line, default_year)
                 if len(dates) >= 2:
                     if not start_dates:
@@ -415,7 +426,7 @@ def _extract_fields(text: str, title: str, source_url: str, soup: BeautifulSoup)
     grade_values: list[int] = []
     grade_evidence: list[str] = []
     grade_pattern = re.compile(
-        r"(?:গ্রেড|grade)\\s*[-ঃ:]?\\s*(\\d{1,2})(?:\\s*(?:থেকে|হতে|to|-)\\s*(\\d{1,2}))?",
+        r"(?:গ্রেড|grade)\s*[-ঃ:]?\s*(\d{1,2})(?:\s*(?:থেকে|হতে|to|-)\s*(\d{1,2}))?",
         re.I,
     )
     for match in grade_pattern.finditer(normal):
@@ -436,7 +447,7 @@ def _extract_fields(text: str, title: str, source_url: str, soup: BeautifulSoup)
         "ত্রয়োদশ": 13, "চতুর্দশ": 14, "পঞ্চদশ": 15, "ষোড়শ": 16,
         "ষোড়শ": 16, "সপ্তদশ": 17, "অষ্টাদশ": 18, "ঊনবিংশ": 19, "বিংশ": 20,
     }
-    for match in re.finditer(r"(প্রথম|দ্বিতীয়|দ্বিতীয়|তৃতীয়|তৃতীয়|চতুর্থ|পঞ্চম|ষষ্ঠ|সপ্তম|অষ্টম|নবম|দশম|একাদশ|দ্বাদশ|ত্রয়োদশ|ত্রয়োদশ|চতুর্দশ|পঞ্চদশ|ষোড়শ|ষোড়শ|সপ্তদশ|অষ্টাদশ|ঊনবিংশ|বিংশ)\\s+গ্রেড", text):
+    for match in re.finditer(r"(প্রথম|দ্বিতীয়|দ্বিতীয়|তৃতীয়|তৃতীয়|চতুর্থ|পঞ্চম|ষষ্ঠ|সপ্তম|অষ্টম|নবম|দশম|একাদশ|দ্বাদশ|ত্রয়োদশ|ত্রয়োদশ|চতুর্দশ|পঞ্চদশ|ষোড়শ|ষোড়শ|সপ্তদশ|অষ্টাদশ|ঊনবিংশ|বিংশ)\s+গ্রেড", text):
         value = ordinal_grades[match.group(1)]
         if value not in grade_values:
             grade_values.append(value)
@@ -447,8 +458,8 @@ def _extract_fields(text: str, title: str, source_url: str, soup: BeautifulSoup)
     organization = None
     # WordPress tables often put the value on the line after the label.
     org_patterns = (
-        r"(?:প্রতিষ্ঠান|নিয়োগকারী প্রতিষ্ঠান|নিয়োগকারী প্রতিষ্ঠান|সংস্থা|organization)\\s*[:：]?\\s*\\n\\s*([^\\n।|]{3,120})",
-        r"(?:প্রতিষ্ঠান|নিয়োগকারী প্রতিষ্ঠান|নিয়োগকারী প্রতিষ্ঠান|সংস্থা|organization)\\s*[:：]\\s*([^\\n।|]{3,120})",
+        r"(?:প্রতিষ্ঠান|নিয়োগকারী প্রতিষ্ঠান|নিয়োগকারী প্রতিষ্ঠান|সংস্থা|organization)\s*[:：]?\s*\n\s*([^\n।|]{3,120})",
+        r"(?:প্রতিষ্ঠান|নিয়োগকারী প্রতিষ্ঠান|নিয়োগকারী প্রতিষ্ঠান|সংস্থা|organization)\s*[:：]\s*([^\n।|]{3,120})",
     )
     for pattern in org_patterns:
         org_match = re.search(pattern, text, re.I)
@@ -459,11 +470,11 @@ def _extract_fields(text: str, title: str, source_url: str, soup: BeautifulSoup)
                 break
     if organization is None:
         title_prefix = re.split(
-            r"নিয়োগ(?:\\s+বিজ্ঞপ্তি)?|নিয়োগ(?:\\s+বিজ্ঞপ্তি)?|Recruitment Circular|Job Circular",
+            r"নিয়োগ(?:\s+বিজ্ঞপ্তি)?|নিয়োগ(?:\s+বিজ্ঞপ্তি)?|Recruitment Circular|Job Circular",
             title, maxsplit=1, flags=re.I,
         )[0]
-        title_prefix = re.sub(r"^[\\d০-৯,\\s|:：-]*(?:পদে\\s*)?", "", title_prefix).strip(" |:-–")
-        title_prefix = re.sub(r"\\s*(?:২০২\\d|202\\d).*?$", "", title_prefix).strip(" |:-–")
+        title_prefix = re.sub(r"^[\d০-৯,\s|:：-]*(?:পদে\s*)?", "", title_prefix).strip(" |:-–")
+        title_prefix = re.sub(r"\s*(?:২০২\d|202\d).*?$", "", title_prefix).strip(" |:-–")
         if 3 <= len(title_prefix) <= 100:
             organization = title_prefix[:160]
 
