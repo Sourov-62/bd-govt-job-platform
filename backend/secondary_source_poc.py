@@ -456,6 +456,7 @@ def _extract_fields(text: str, title: str, source_url: str, soup: BeautifulSoup)
     grade = str(grade_values[0]) if len(grade_values) == 1 else None
 
     organization = None
+    organization_evidence = None
     # WordPress tables often put the value on the line after the label.
     org_patterns = (
         r"(?:প্রতিষ্ঠান|নিয়োগকারী প্রতিষ্ঠান|নিয়োগকারী প্রতিষ্ঠান|সংস্থা|organization)\s*[:：]?\s*\n\s*([^\n।|]{3,120})",
@@ -467,6 +468,7 @@ def _extract_fields(text: str, title: str, source_url: str, soup: BeautifulSoup)
             candidate = _clean_text(org_match.group(1)).strip(" :：-")
             if 3 <= len(candidate) <= 100:
                 organization = candidate[:160]
+                organization_evidence = org_match.group(0)[:220]
                 break
     if organization is None:
         title_prefix = re.split(
@@ -477,8 +479,10 @@ def _extract_fields(text: str, title: str, source_url: str, soup: BeautifulSoup)
         title_prefix = re.sub(r"\s*(?:২০২\d|202\d).*?$", "", title_prefix).strip(" |:-–")
         if 3 <= len(title_prefix) <= 100:
             organization = title_prefix[:160]
+            organization_evidence = title[:220]
 
     application_url = None
+    application_url_evidence = None
     attachments: list[str] = []
     discovery_hosts = {
         "web.livemcq.com", "livemcq.com", "bdgovtnotice.com",
@@ -499,8 +503,12 @@ def _extract_fields(text: str, title: str, source_url: str, soup: BeautifulSoup)
             host.endswith(".jobs.com.bd")
         )
         explicit_apply_label = any(term in label for term in ("apply", "application", "আবেদন"))
-        if application_url is None and host not in discovery_hosts and (is_application_host or explicit_apply_label):
+        # Do not treat a generic organization homepage as an application portal.
+        is_root_homepage = path_lower in {"", "/"}
+        if (application_url is None and host not in discovery_hosts and
+                (is_application_host or (explicit_apply_label and not is_root_homepage))):
             application_url = href
+            application_url_evidence = {"label": label, "url": href}
 
     validation_flags: list[str] = []
     if title_vacancy is not None and vacancy is not None and title_vacancy != vacancy:
@@ -518,7 +526,8 @@ def _extract_fields(text: str, title: str, source_url: str, soup: BeautifulSoup)
         "vacancy_breakdown": vacancy_breakdown,
         "title_vacancy": title_vacancy,
         "grade": grade_evidence,
-        "organization": organization,
+        "organization": organization_evidence,
+        "application_url": application_url_evidence,
     }
     return {
         "organization": organization,
