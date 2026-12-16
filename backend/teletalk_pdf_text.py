@@ -105,10 +105,10 @@ def extract_teletalk_pdf_text(pdf: ValidatedTeletalkPDF) -> ExtractedTeletalkTex
             if remaining <= 0:
                 break
             page_text = page_text[:remaining]
-            extracted_pages.append(f"[Page {page_number}]\\n{page_text}")
+            extracted_pages.append(f"[Page {page_number}]\n{page_text}")
             total_chars += len(page_text)
 
-        text = "\\n\\n".join(extracted_pages)
+        text = "\n\n".join(extracted_pages)
         quality, bangla_count, replacement_count, suspicious_ratio = _diagnose_text(text)
         return ExtractedTeletalkText(
             page_count=page_count,
