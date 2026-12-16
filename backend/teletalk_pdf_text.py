@@ -56,6 +56,10 @@ def extract_teletalk_pdf_text(pdf: ValidatedTeletalkPDF) -> ExtractedTeletalkTex
             page_text = page_text.strip()
             if page_text:
                 pages_with_text += 1
+            # Do not add page labels for pages with no selectable text.
+            # This keeps image-only/blank PDFs represented by an empty string.
+            if not page_text:
+                continue
             remaining = MAX_EXTRACTED_CHARS - total_chars
             if remaining <= 0:
                 break
