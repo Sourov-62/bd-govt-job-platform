@@ -196,6 +196,18 @@ def _listing_items(source: dict[str, Any], listing_url: str, html: str, limit: i
             title = _clean_text(image.get("alt", "")) if image else ""
         if len(title) < 8:
             continue
+        # This homepage also links exam results and utility tools. Keep only
+        # job-circular discovery cards in this read-only POC.
+        if source["id"] == "bd_govt_notice":
+            lowered = title.lower()
+            excluded = ("calculator", "resizer", "ssc result", "hsc result",
+                        "cv maker", "photo signature", "age calculator")
+            positive = ("নিয়োগ", "নিয়োগ", "চাকরি", "job circular",
+                        "job notice", "weekly job", "সাপ্তাহিক চাকরির")
+            if any(term in lowered for term in excluded):
+                continue
+            if not any(term in lowered for term in positive):
+                continue
         parent = anchor.find_parent(["article", "li", "div", "section"])
         context = _clean_text(parent.get_text(" ", strip=True)) if parent else title
         date_match = DATE_PATTERN.search(context.translate(BN_DIGITS))
@@ -285,14 +297,27 @@ def _extract_fields(text: str, title: str, source_url: str, soup: BeautifulSoup)
                 pass
 
     grade = None
-    grade_match = re.search(r"(?:গ্রেড|grade)\s*[-ঃ:]?\s*(\d{1,2})(?:\s*(?:থেকে|হতে|to|-)\s*(\d{1,2}))?", normal, re.I)
+    grade_match = re.search(r"(?:গ্রেড|grade)\\s*[-ঃ:]?\\s*(\\d{1,2})(?:\\s*(?:থেকে|হতে|to|-)\\s*(\\d{1,2}))?", normal, re.I)
     if grade_match:
-        grade = f"{grade_match.group(1)}-{grade_match.group(2)}" if grade_match.group(2) else grade_match.group(1)
+        first_grade = int(grade_match.group(1))
+        second_grade = int(grade_match.group(2)) if grade_match.group(2) else None
+        # Bangladesh National Pay Scale grades are 1-20. Reject unrelated
+        # numbers such as police rank 32 or calculator values.
+        if 1 <= first_grade <= 20 and (second_grade is None or 1 <= second_grade <= 20):
+            grade = f"{first_grade}-{second_grade}" if second_grade else str(first_grade)
+        else:
+            grade_match = None
 
     organization = None
-    org_match = re.search(r"(?:প্রতিষ্ঠান|সংস্থা|organization)\s*[:：]\s*([^\n।|]{3,120})", text, re.I)
+    org_match = re.search(r"(?:প্রতিষ্ঠান|সংস্থা|organization)\\s*[:：]\\s*([^\\n।|]{3,120})", text, re.I)
     if org_match:
         organization = _clean_text(org_match.group(1))[:160]
+    if organization is None:
+        # Use only an explicit recruiting-organization prefix in the title.
+        title_prefix = re.split(r"নিয়োগ বিজ্ঞপ্তি|নিয়োগ বিজ্ঞপ্তি|Recruitment Circular|Job Circular", title, maxsplit=1, flags=re.I)[0]
+        title_prefix = re.sub(r"^[\\d০-৯,\\s|:：-]*(?:পদে\\s*)?", "", title_prefix).strip(" |:-–")
+        if 3 <= len(title_prefix) <= 100 and not re.search(r"\\b(?:job|circular|202[0-9])\\b", title_prefix, re.I):
+            organization = title_prefix[:160]
 
     application_url = None
     attachments: list[str] = []
@@ -307,11 +332,17 @@ def _extract_fields(text: str, title: str, source_url: str, soup: BeautifulSoup)
             if href not in attachments:
                 attachments.append(href)
         host = parsed.hostname.lower()
-        if application_url is None and (
-            "teletalk.com.bd" in host or "erecruitment" in host or
-            "jobs.com.bd" in host or "apply" in label or "আবেদন" in label
-        ):
-            application_url = href
+        is_application_host = (
+            host.endswith("teletalk.com.bd") or "erecruitment" in host or
+            host.endswith("jobs.com.bd")
+        )
+        explicit_apply_label = any(term in label for term in ("apply", "application", "আবেদন"))
+        if application_url is None and (is_application_host or explicit_apply_label):
+            # Never mistake another article on the same discovery site for
+            # the application portal.
+            if host not in {"web.livemcq.com", "livemcq.com", "bdgovtnotice.com",
+                            "www.bdgovtnotice.com", "biddabari.com", "www.biddabari.com"}:
+                application_url = href
 
     evidence = {
         "publication_date": published,
@@ -353,7 +384,7 @@ def _parse_detail(item: ListingItem, html: str, final_url: str) -> dict[str, Any
     )
     body_text = content_node.get_text("\n", strip=True)
     body_text = body_text[:100000]
-    fields = _extract_fields(body_text, title, final_url, soup)
+    fields = _extract_fields(body_text, title, final_url, content_node)
     if fields["publication_date"] is None and published:
         fields["publication_date"] = _normalise_date(published[:10]) or published[:30]
     return {
