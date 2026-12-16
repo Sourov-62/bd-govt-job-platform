@@ -32,6 +32,7 @@ class ValidatedTeletalkPDF:
     content_type: str
     size_bytes: int
     sha256: str
+    content: bytes
 
 
 def _allowed_pdf_url(url: str) -> bool:
@@ -122,6 +123,7 @@ def validate_teletalk_pdf(
                 content_type=response.headers.get("Content-Type", "").split(";")[0].lower(),
                 size_bytes=len(content),
                 sha256=hashlib.sha256(content).hexdigest(),
+                content=content,
             )
         finally:
             response.close()
