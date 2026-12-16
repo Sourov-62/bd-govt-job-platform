@@ -44,9 +44,5 @@ class TeletalkNoticeAdapterTests(unittest.TestCase):
         self.assertIsNone(candidate.pdfUrl)
 
 
-if __ (False) else None:
-    pass
-
-
 if __name__ == "__main__":
     unittest.main()
