@@ -6,6 +6,7 @@ from seed_sources import seed_sources
 from source_registry import OFFICIAL_SOURCES
 from source_scanner import SourceScanError, scan_source
 from teletalk_adapter import TeletalkAPIError, fetch_teletalk_records
+from teletalk_notice_adapter import build_notice_candidates
 
 
 def main() -> None:
@@ -21,7 +22,9 @@ def main() -> None:
         try:
             result = fetch_teletalk_records()
             logging.info("Teletalk jobs: %s reported; %s received; %s candidates built.", result.job_count_reported, result.job_records_received, len(result.candidates))
-            logging.info("Teletalk notices: %s reported; %s received.", result.notice_count_reported, len(result.notices))
+            logging.info("Teletalk notices: %s reported; %s received; %s candidates built.", result.notice_count_reported, len(result.notices), len(build_notice_candidates(result.notices)))
+            for notice in build_notice_candidates(result.notices)[:5]:
+                logging.info("[notice:%s] %s | type=%s | date=%s | pdf=%s", notice.externalNoticeId, notice.title, notice.noticeType.value, notice.noticeDate, notice.pdfUrl)
             for candidate in result.candidates[:10]:
                 logging.info("[%s] %s | %s | deadline=%s | vacancies=%s", candidate.sourceId, candidate.organization, candidate.postTitle, candidate.applyDeadline, candidate.vacancies)
             if result.skipped_candidates:
