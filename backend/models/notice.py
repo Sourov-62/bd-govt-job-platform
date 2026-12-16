@@ -26,6 +26,8 @@ class NoticeCandidate(BaseModel):
     noticeType: NoticeType = NoticeType.OTHER
     noticeDate: Optional[datetime] = None
     pdfUrl: Optional[HttpUrl] = None
+    attachmentUrl: Optional[HttpUrl] = None
+    attachmentType: Optional[str] = None
     sourceId: str = Field(min_length=1, max_length=120)
     sourceUrl: HttpUrl
     sourceDocumentHash: str = Field(min_length=64, max_length=64)
