@@ -49,11 +49,11 @@ def _diagnose_text(text: str) -> tuple[str, int, int, float]:
 
     # Garbled Bangla PDFs often become Latin letters mixed with unusually dense
     # punctuation. Do not label ordinary English text as corrupted on that basis.
-    punctuation_count = sum(
-        not char.isalnum() and char not in " .,:;!?()[]{}'\\"-/&%+"
+    symbol_count = sum(
+        unicodedata.category(char) in {"So", "Sk", "Sm"}
         for char in visible
     )
-    unusual_ratio = punctuation_count / max(len(visible), 1)
+    unusual_ratio = symbol_count / max(len(visible), 1)
 
     if bangla_count:
         quality = "bangla_detected"
