@@ -51,6 +51,15 @@ class TeletalkAdapterTests(unittest.TestCase):
         self.assertEqual(candidate.verificationStatus.value, "unverified")
         self.assertEqual(candidate.extractionMethod, "teletalk_api")
 
+    def test_non_url_application_site_is_left_empty(self):
+        candidate = build_candidate({
+            "job_id": "GJOB15487",
+            "job_title": "Post",
+            "application_site": "14.31.00000.207.11.0001.26.69",
+            "job_utilities_govtorganization": {"name": "Test Organization"},
+        })
+        self.assertIsNone(candidate.applicationUrl)
+
     def test_non_specific_vacancy_is_none(self):
         candidate = build_candidate({
             "job_id": "GJOB101",
