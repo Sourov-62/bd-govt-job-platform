@@ -21,7 +21,7 @@ _DATE_LABEL_RE = re.compile(
     re.IGNORECASE,
 )
 _EXAM_LABEL_RE = re.compile(
-    r"(পরীক্ষার\s*তারিখ|পরীক্ষা\s+অনুষ্ঠিত|লিখিত\s+পরীক্ষা|মৌখিক\s+পরীক্ষা|"
+    r"(পরীক্ষার\s*তারিখ|পরীক্ষা\s+অনুষ্ঠিত|মৌখিক\s+পরীক্ষা|"
     r"ভাইভা|exam\s*date|examination\s*will\s*be\s*held|written\s+exam|viva)",
     re.IGNORECASE,
 )
