@@ -1,6 +1,8 @@
 """Extract searchable text and diagnose likely PDF text-encoding problems."""
 from __future__ import annotations
 
+import logging
+import os
 import unicodedata
 from dataclasses import dataclass
 from io import BytesIO
@@ -11,9 +13,11 @@ from teletalk_pdf import ValidatedTeletalkPDF
 
 MAX_PAGES = 60
 MAX_EXTRACTED_CHARS = 100_000
+MAX_OCR_PAGES = 20
 _BANGLA_START = 0x0980
 _BANGLA_END = 0x09FF
 _REPLACEMENT = "\uFFFD"
+logger = logging.getLogger(__name__)
 
 
 class TeletalkPDFExtractionError(RuntimeError):
@@ -30,6 +34,7 @@ class ExtractedTeletalkText:
     bangla_char_count: int
     replacement_char_count: int
     suspicious_char_ratio: float
+    ocr_status: str = "not_attempted"
 
 
 def _diagnose_text(text: str) -> tuple[str, int, int, float]:
@@ -46,9 +51,6 @@ def _diagnose_text(text: str) -> tuple[str, int, int, float]:
         for char in visible
     )
     suspicious_ratio = suspicious_count / max(len(visible), 1)
-
-    # Garbled Bangla PDFs often become Latin letters mixed with unusually dense
-    # punctuation. Do not label ordinary English text as corrupted on that basis.
     symbol_count = sum(
         unicodedata.category(char) in {"So", "Sk", "Sm"}
         for char in visible
@@ -67,8 +69,56 @@ def _diagnose_text(text: str) -> tuple[str, int, int, float]:
     return quality, bangla_count, replacement_count, round(max(suspicious_ratio, unusual_ratio), 4)
 
 
+def _run_bengali_ocr(pdf_bytes: bytes) -> tuple[str, str]:
+    """Run optional Bengali+English OCR. Returns text and a safe status string."""
+    try:
+        import fitz
+        import pytesseract
+        from PIL import Image
+    except ImportError:
+        return "", "unavailable"
+
+    tesseract_cmd = os.getenv("TESSERACT_CMD")
+    if tesseract_cmd:
+        pytesseract.pytesseract.tesseract_cmd = tesseract_cmd
+
+    try:
+        languages = pytesseract.get_languages(config="")
+        if "ben" not in languages or "eng" not in languages:
+            return "", "language_data_missing"
+
+        document = fitz.open(stream=pdf_bytes, filetype="pdf")
+        if document.page_count > MAX_OCR_PAGES:
+            return "", "page_limit_exceeded"
+
+        pages: list[str] = []
+        total_chars = 0
+        for page_number in range(document.page_count):
+            page = document.load_page(page_number)
+            pixmap = page.get_pixmap(matrix=fitz.Matrix(2, 2), alpha=False)
+            image = Image.open(BytesIO(pixmap.tobytes("png")))
+            page_text = pytesseract.image_to_string(
+                image,
+                lang="ben+eng",
+                config="--psm 6",
+                timeout=30,
+            ).strip()
+            if page_text:
+                remaining = MAX_EXTRACTED_CHARS - total_chars
+                if remaining <= 0:
+                    break
+                page_text = page_text[:remaining]
+                pages.append(f"[Page {page_number + 1}]\n{page_text}")
+                total_chars += len(page_text)
+        document.close()
+        return "\n\n".join(pages), "completed"
+    except Exception as exc:
+        logger.warning("Bengali OCR was unavailable or failed: %s", exc)
+        return "", "failed"
+
+
 def extract_teletalk_pdf_text(pdf: ValidatedTeletalkPDF) -> ExtractedTeletalkText:
-    """Extract text in memory; scanned-image OCR is intentionally not attempted."""
+    """Extract text, then use Bengali OCR only if selectable text has no Bangla."""
     try:
         reader = PdfReader(BytesIO(pdf.content), strict=False)
         if reader.is_encrypted:
@@ -110,6 +160,19 @@ def extract_teletalk_pdf_text(pdf: ValidatedTeletalkPDF) -> ExtractedTeletalkTex
 
         text = "\n\n".join(extracted_pages)
         quality, bangla_count, replacement_count, suspicious_ratio = _diagnose_text(text)
+        ocr_status = "not_needed" if bangla_count else "not_attempted"
+
+        if not bangla_count:
+            ocr_text, ocr_status = _run_bengali_ocr(pdf.content)
+            ocr_quality, ocr_bangla_count, ocr_replacement_count, ocr_ratio = _diagnose_text(ocr_text)
+            if ocr_bangla_count:
+                text = ocr_text
+                quality = ocr_quality
+                bangla_count = ocr_bangla_count
+                replacement_count = ocr_replacement_count
+                suspicious_ratio = ocr_ratio
+                logger.info("Bengali OCR supplied text because the PDF text layer had no Bangla.")
+
         return ExtractedTeletalkText(
             page_count=page_count,
             pages_with_text=pages_with_text,
@@ -119,6 +182,7 @@ def extract_teletalk_pdf_text(pdf: ValidatedTeletalkPDF) -> ExtractedTeletalkTex
             bangla_char_count=bangla_count,
             replacement_char_count=replacement_count,
             suspicious_char_ratio=suspicious_ratio,
+            ocr_status=ocr_status,
         )
     except TeletalkPDFExtractionError:
         raise
