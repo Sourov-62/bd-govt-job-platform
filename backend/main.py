@@ -11,6 +11,10 @@ from teletalk_notice_adapter import build_notice_candidates
 from teletalk_pdf import TeletalkPDFError, validate_teletalk_pdf
 from teletalk_pdf_text import TeletalkPDFExtractionError, extract_teletalk_pdf_text
 from notice_metadata_extractor import extract_notice_metadata
+from teletalk_pdf_font_diagnostic import (
+    TeletalkPDFFontDiagnosticError,
+    diagnose_teletalk_pdf_fonts,
+)
 
 
 def main() -> None:
@@ -24,6 +28,7 @@ def main() -> None:
             "validate-teletalk-pdfs",
             "extract-teletalk-notices",
             "extract-teletalk-metadata",
+            "diagnose-teletalk-pdf-fonts",
         ],
     )
     args = parser.parse_args()
@@ -33,7 +38,7 @@ def main() -> None:
         count = seed_sources()
         logging.info("Source registry ready: %s source records processed.", count)
 
-    elif args.command in ("scan-teletalk", "validate-teletalk-pdfs", "extract-teletalk-notices", "extract-teletalk-metadata"):
+    elif args.command in ("scan-teletalk", "validate-teletalk-pdfs", "extract-teletalk-notices", "extract-teletalk-metadata", "diagnose-teletalk-pdf-fonts"):
         try:
             result = fetch_teletalk_records()
             notice_candidates = build_notice_candidates(result.notices)
@@ -148,6 +153,59 @@ def main() -> None:
                     failed,
                     likely_scanned,
                     text_pages,
+                )
+
+            elif args.command == "diagnose-teletalk-pdf-fonts":
+                inspected = 0
+                failed = 0
+                limit = 5
+                for notice in notice_candidates:
+                    if notice.attachmentType != "pdf" or not notice.pdfUrl:
+                        continue
+                    if inspected >= limit:
+                        break
+                    try:
+                        pdf = validate_teletalk_pdf(str(notice.pdfUrl))
+                        extracted = extract_teletalk_pdf_text(pdf)
+                        diagnostic = diagnose_teletalk_pdf_fonts(pdf)
+                        inspected += 1
+                        logging.info(
+                            "[notice:%s] text_quality=%s | bangla_chars=%s | pages=%s | fonts=%s | sha256=%s",
+                            notice.externalNoticeId,
+                            extracted.text_quality,
+                            extracted.bangla_char_count,
+                            diagnostic.page_count,
+                            len(diagnostic.fonts),
+                            pdf.sha256,
+                        )
+                        for font in diagnostic.fonts:
+                            logging.info(
+                                "  page=%s | resource=%s | base_font=%s | subtype=%s | encoding=%s | base_encoding=%s | differences=%s | ToUnicode=%s | embedded=%s | embedded_bytes=%s | cmap_codepoints=%s | names=%s | note=%s",
+                                font.page_number,
+                                font.resource_name,
+                                font.base_font,
+                                font.subtype,
+                                font.encoding,
+                                font.base_encoding,
+                                font.differences_count,
+                                font.has_to_unicode_map,
+                                font.embedded_font_kind,
+                                font.embedded_font_bytes,
+                                font.embedded_cmap_codepoints,
+                                font.embedded_font_names,
+                                font.inspection_note,
+                            )
+                        for note in diagnostic.notes:
+                            logging.info("  diagnostic_note=%s", note)
+                    except (TeletalkPDFError, TeletalkPDFExtractionError, TeletalkPDFFontDiagnosticError) as exc:
+                        failed += 1
+                        logging.warning("[notice:%s] Font diagnostic failed: %s", notice.externalNoticeId, exc)
+                    time.sleep(0.25)
+                logging.info(
+                    "Font diagnostic summary: %s PDFs inspected; %s failed; maximum=%s. Read-only; no Firestore writes performed.",
+                    inspected,
+                    failed,
+                    limit,
                 )
 
             elif args.command == "extract-teletalk-metadata":
