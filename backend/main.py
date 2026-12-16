@@ -10,6 +10,7 @@ from teletalk_adapter import TeletalkAPIError, fetch_teletalk_records
 from teletalk_notice_adapter import build_notice_candidates
 from teletalk_pdf import TeletalkPDFError, validate_teletalk_pdf
 from teletalk_pdf_text import TeletalkPDFExtractionError, extract_teletalk_pdf_text
+from notice_metadata_extractor import extract_notice_metadata
 
 
 def main() -> None:
@@ -22,6 +23,7 @@ def main() -> None:
             "scan-teletalk",
             "validate-teletalk-pdfs",
             "extract-teletalk-notices",
+            "extract-teletalk-metadata",
         ],
     )
     args = parser.parse_args()
@@ -141,6 +143,38 @@ def main() -> None:
                     failed,
                     likely_scanned,
                     text_pages,
+                )
+
+            elif args.command == "extract-teletalk-metadata":
+                processed = 0
+                failed = 0
+                for notice in notice_candidates:
+                    if not notice.pdfUrl:
+                        continue
+                    try:
+                        pdf = validate_teletalk_pdf(str(notice.pdfUrl))
+                        extracted = extract_teletalk_pdf_text(pdf)
+                        metadata = extract_notice_metadata(extracted.text)
+                        processed += 1
+                        logging.info(
+                            "[notice:%s] title=%s | organization=%s | type=%s (confidence=%.2f) | publication_date=%s | exam_date=%s | sha256=%s",
+                            notice.externalNoticeId,
+                            metadata.title,
+                            metadata.organization,
+                            metadata.notice_type.value,
+                            metadata.classification_confidence,
+                            metadata.publication_date,
+                            metadata.exam_date,
+                            pdf.sha256,
+                        )
+                    except (TeletalkPDFError, TeletalkPDFExtractionError) as exc:
+                        failed += 1
+                        logging.warning("[notice:%s] Metadata extraction failed: %s", notice.externalNoticeId, exc)
+                    time.sleep(0.25)
+                logging.info(
+                    "Metadata extraction summary: %s processed; %s failed. Results are suggestions for admin review only; no Firestore writes performed.",
+                    processed,
+                    failed,
                 )
 
         except TeletalkAPIError as exc:
