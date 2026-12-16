@@ -327,7 +327,7 @@ def _labelled_dates(text: str, labels: tuple[str, ...], default_year: int | None
     # Some source pages flatten table rows into one line of text.
     ordered_labels = sorted(all_date_labels, key=len, reverse=True)
     label_pattern = re.compile(
-        r"(?P<label>" + "|".join(re.escape(label) for label in ordered_labels) + r")(?=$|[\\s:：-])",
+        r"(?P<label>" + "|".join(re.escape(label) for label in ordered_labels) + r")(?=$|[\s:：-])",
         re.I,
     )
     matches = list(label_pattern.finditer(text))
@@ -338,7 +338,7 @@ def _labelled_dates(text: str, labels: tuple[str, ...], default_year: int | None
         segment_start = match.end()
         segment_end = matches[index + 1].start() if index + 1 < len(matches) else len(text)
         # Keep a short evidence window. It may span adjacent HTML table rows.
-        window = text[segment_start:segment_end].lstrip(" \\t:：-")[:260]
+        window = text[segment_start:segment_end].lstrip(" \t:：-")[:260]
         dates = _date_tokens(window, default_year)
         evidence = (match.group("label") + ": " + window)[:220]
         for date in dates:
