@@ -436,11 +436,27 @@ def _memorandum_date(text: str, default_year: int | None = None) -> dict[str, st
 _CATEGORY_VACANCY_RE = re.compile(
     r"([0-9,]+)\s*(?:টি\s*)?পদে(?:র)?\s*(?:মোট\s*)?([0-9,]+)\s*(?:জন|টি)", re.I,
 )
+_CATEGORY_WORD_RE = re.compile(
+    r"([0-9,]+)\s*(?:টি\s*)?ক্যাটাগরি(?:তে|র|\s*পদে)?\s*(?:মোট\s*)?([0-9,]+)\s*(?:জন|টি|পদ)", re.I,
+)
+
+
+def _slug_vacancy(url: str) -> dict[str, int | None] | None:
+    """Read counts explicitly embedded in a source URL slug."""
+    path = urlparse(url).path.lower()
+    both = re.search(r"(?<!\d)(\d{1,4})-categories-(\d{1,5})-posts", path)
+    if both:
+        return {"position_count": int(both.group(1)), "vacancies": int(both.group(2))}
+    posts = re.search(r"(?<!\d)(\d{1,5})-posts(?![a-z])", path)
+    if posts:
+        return {"position_count": None, "vacancies": int(posts.group(1))}
+    return None
 
 
 def _category_vacancy(value: str) -> dict[str, Any] | None:
-    """Parse "২৮ পদে ১৫৫ জন" as 28 categories and 155 vacancies."""
-    match = _CATEGORY_VACANCY_RE.search(value.translate(BN_DIGITS))
+    """Parse position/category counts separately from total vacancies."""
+    normal_value = value.translate(BN_DIGITS)
+    match = _CATEGORY_VACANCY_RE.search(normal_value) or _CATEGORY_WORD_RE.search(normal_value)
     if not match:
         return None
     try:
@@ -472,7 +488,7 @@ def _organization_rejection(candidate: str) -> str | None:
         return "eligibility_or_salary_text"
     separators = len(re.findall(r"[,،;|]", candidate))
     position_hits = sum(1 for word in _POSITION_WORDS if word in candidate)
-    if position_hits >= 2 or (separators and position_hits) or separators >= 2:
+    if position_hits >= 2 or (separators and position_hits) or separators >= 3:
         return "list_of_positions"
     return None
 
@@ -613,6 +629,7 @@ def _extract_fields(text: str, title: str, source_url: str, soup: BeautifulSoup)
     organization = None
     organization_evidence = None
     organization_rejected = False
+    organization_rejections: list[dict[str, str]] = []
     # WordPress tables often put the value on the line after the label.
     org_patterns = (
         r"(?:প্রতিষ্ঠান|নিয়োগকারী প্রতিষ্ঠান|নিয়োগকারী প্রতিষ্ঠান|সংস্থা|organization)\s*[:：]?\s*\n\s*([^\n।|]{3,120})",
@@ -623,8 +640,10 @@ def _extract_fields(text: str, title: str, source_url: str, soup: BeautifulSoup)
         if org_match:
             candidate = _clean_text(org_match.group(1)).strip(" :：-")
             if 3 <= len(candidate) <= 100:
-                if _organization_rejection(candidate):
+                reason = _organization_rejection(candidate)
+                if reason:
                     organization_rejected = True
+                    organization_rejections.append({"candidate": candidate[:160], "reason": reason})
                     continue
                 organization = candidate[:160]
                 organization_evidence = org_match.group(0)[:220]
@@ -638,8 +657,10 @@ def _extract_fields(text: str, title: str, source_url: str, soup: BeautifulSoup)
         title_prefix = re.split(r"[\d০-৯,]+\s*(?:টি\s*)?(?:পদ|জন)", title_prefix)[0].strip(" |:-–")
         title_prefix = re.sub(r"\s*(?:২০২\d|202\d).*?$", "", title_prefix).strip(" |:-–")
         if 3 <= len(title_prefix) <= 100:
-            if _organization_rejection(title_prefix):
+            reason = _organization_rejection(title_prefix)
+            if reason:
                 organization_rejected = True
+                organization_rejections.append({"candidate": title_prefix[:160], "reason": reason})
             else:
                 organization = title_prefix[:160]
                 organization_evidence = title[:220]
@@ -676,7 +697,9 @@ def _extract_fields(text: str, title: str, source_url: str, soup: BeautifulSoup)
     validation_flags: list[str] = []
     if title_vacancy is not None and vacancy is not None and title_vacancy != vacancy:
         validation_flags.append("vacancy_title_detail_mismatch")
-    if len(start_dates) != len(deadline_dates) and start_dates and deadline_dates:
+    if bool(start_dates) != bool(deadline_dates) or (
+        start_dates and deadline_dates and len(start_dates) != len(deadline_dates)
+    ):
         validation_flags.append("application_period_count_mismatch")
     if len(grade_values) > 1:
         validation_flags.append("multiple_grade_values_review_required")
@@ -686,12 +709,31 @@ def _extract_fields(text: str, title: str, source_url: str, soup: BeautifulSoup)
     }
     if len(complete_periods) >= 2 or len(published_dates) >= 2:
         validation_flags.append("composite_article_review_required")
+    for i in range(min(len(start_dates), len(deadline_dates))):
+        if start_dates[i]["value"] > deadline_dates[i]["value"]:
+            validation_flags.append("application_period_inverted")
+            break
+    if len(start_dates) > 1 or len(deadline_dates) > 1:
+        validation_flags.append("multiple_date_candidates_review_required")
+    if (len(start_dates) == 1 and len(published_dates) == 1
+            and start_dates[0]["value"] < published_dates[0]["value"]):
+        validation_flags.append("application_start_before_publication")
+    slug = _slug_vacancy(source_url)
+    if slug and vacancy is not None and slug["vacancies"] != vacancy:
+        validation_flags.append("vacancy_url_slug_mismatch")
+    if slug and slug["position_count"] and position_count is None and slug["vacancies"] == vacancy:
+        position_count = slug["position_count"]
+        position_count_evidence = "url slug: " + urlparse(source_url).path[-80:]
     if organization_rejected:
         validation_flags.append("organization_candidate_rejected")
     if vacancy_from_title_only:
         validation_flags.append("vacancy_from_title_only")
     if memorandum and not published_dates:
         validation_flags.append("publication_date_unconfirmed_memorandum_only")
+
+    review_reasons = list(validation_flags)
+    if not start_dates and not deadline_dates:
+        review_reasons.append("no_application_dates_found")
 
     evidence = {
         "publication_date": published_dates,
@@ -729,7 +771,9 @@ def _extract_fields(text: str, title: str, source_url: str, soup: BeautifulSoup)
         "application_url": application_url,
         "attachments": attachments[:20],
         "validation_flags": validation_flags,
-        "review_required": bool(validation_flags),
+        "review_reasons": review_reasons,
+        "review_required": bool(review_reasons),
+        "organization_rejections": organization_rejections,
         "evidence": evidence,
     }
 
