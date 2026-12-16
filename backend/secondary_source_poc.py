@@ -337,17 +337,28 @@ def _labelled_dates(text: str, labels: tuple[str, ...], default_year: int | None
             continue
         segment_start = match.end()
         segment_end = matches[index + 1].start() if index + 1 < len(matches) else len(text)
-        # Keep a short evidence window. It may span adjacent HTML table rows.
-        window = text[segment_start:segment_end].lstrip(" \t:：-")[:260]
-        dates = _date_tokens(window, default_year)
-        evidence = (match.group("label") + ": " + window)[:220]
-        for date in dates:
-            if date["value"] not in {item["value"] for item in found}:
-                found.append({
-                    "value": date["value"],
-                    "evidence": evidence,
-                    "raw": date["raw"],
-                })
+        # Most labels precede their value. Narrative wording such as
+        # "২০ নভেম্বর ... প্রকাশিত হয়েছে" places the date before the label.
+        windows = [text[segment_start:segment_end].lstrip(" \t:：-")[:260]]
+        if match.group("label").casefold() == "প্রকাশিত":
+            sentence_start = max(
+                text.rfind("।", 0, match.start()),
+                text.rfind(".", 0, match.start()),
+                text.rfind("\n", 0, match.start()),
+            ) + 1
+            prefix = text[sentence_start:match.start()][-180:]
+            if prefix.strip():
+                windows.append(prefix)
+        for window in windows:
+            dates = _date_tokens(window, default_year)
+            evidence = (match.group("label") + ": " + window)[:220]
+            for date in dates:
+                if date["value"] not in {item["value"] for item in found}:
+                    found.append({
+                        "value": date["value"],
+                        "evidence": evidence,
+                        "raw": date["raw"],
+                    })
     return found
 
 
