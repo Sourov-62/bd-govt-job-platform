@@ -16,6 +16,7 @@ class NoticeMetadataExtractorTests(unittest.TestCase):
 """
         result = extract_notice_metadata(text)
         self.assertEqual(result.organization, "বাংলাদেশ সরকারি কর্ম কমিশন")
+        self.assertEqual(result.title, "লিখিত পরীক্ষার সময়সূচি")
         self.assertEqual(result.notice_type, NoticeType.EXAM_DATE)
         self.assertEqual(result.publication_date, date(2026, 3, 5))
         self.assertEqual(result.exam_date, date(2026, 3, 12))
