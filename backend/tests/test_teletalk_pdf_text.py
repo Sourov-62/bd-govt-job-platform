@@ -91,7 +91,7 @@ class TeletalkPDFTextTests(unittest.TestCase):
         writer.add_blank_page(width=300, height=300)
         output = BytesIO()
         writer.write(output)
-        with patch("teletalk_pdf_text._run_bengali_ocr") as ocr:
+        with patch("teletalk_pdf_text._run_bengali_ocr", return_value=("", "unavailable")) as ocr:
             # Blank pages have no selectable text, so OCR is expected.
             extract_teletalk_pdf_text(make_validated_pdf(output.getvalue()))
             ocr.assert_called_once()
