@@ -12,7 +12,7 @@ import re
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 import certifi
 import requests
@@ -184,6 +184,22 @@ def _organization_key(organization: dict[str, Any], organization_id: Any) -> str
     return f"teletalk-{slug}"[:120]
 
 
+def _safe_application_url(value: Any) -> str | None:
+    """Return a valid absolute HTTP(S) URL; keep non-URL source values out of URL fields."""
+    if not isinstance(value, str):
+        return None
+    candidate = value.strip()
+    if not candidate:
+        return None
+    try:
+        parsed = urlsplit(candidate)
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+            return None
+        return candidate
+    except ValueError:
+        return None
+
+
 def build_candidate(record: dict[str, Any]) -> CircularCandidate:
     """Map only facts present in the structured job record; unknowns stay None."""
     organization = record.get("job_utilities_govtorganization") or {}
@@ -212,7 +228,7 @@ def build_candidate(record: dict[str, Any]) -> CircularCandidate:
         releaseDate=_parse_datetime(record.get("published_date")),
         applyStartDate=None,
         applyDeadline=_parse_datetime(record.get("deadline_date")),
-        applicationUrl=record.get("application_site") or None,
+        applicationUrl=_safe_application_url(record.get("application_site")),
         circularPdfUrl=None,
         sourceId=SOURCE_ID,
         sourceUrl=f"{API_BASE}/govt-jobs/list?page=1&limit={PAGE_SIZE}",
