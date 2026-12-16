@@ -121,11 +121,15 @@ def main() -> None:
                         if extracted.is_likely_scanned:
                             likely_scanned += 1
                         logging.info(
-                            "[notice:%s] pages=%s | text_pages=%s | likely_scanned=%s | sha256=%s",
+                            "[notice:%s] pages=%s | text_pages=%s | likely_scanned=%s | text_quality=%s | bangla_chars=%s | replacement_chars=%s | suspicious_ratio=%.4f | sha256=%s",
                             notice.externalNoticeId,
                             extracted.page_count,
                             extracted.pages_with_text,
                             extracted.is_likely_scanned,
+                            extracted.text_quality,
+                            extracted.bangla_char_count,
+                            extracted.replacement_char_count,
+                            extracted.suspicious_char_ratio,
                             pdf.sha256,
                         )
                         preview = extracted.text[:1200].strip()
@@ -157,8 +161,12 @@ def main() -> None:
                         metadata = extract_notice_metadata(extracted.text)
                         processed += 1
                         logging.info(
-                            "[notice:%s] title=%s | organization=%s | type=%s (confidence=%.2f) | publication_date=%s | exam_date=%s | sha256=%s",
+                            "[notice:%s] text_quality=%s | bangla_chars=%s | replacement_chars=%s | suspicious_ratio=%.4f | title=%s | organization=%s | type=%s (confidence=%.2f) | publication_date=%s | exam_date=%s | sha256=%s",
                             notice.externalNoticeId,
+                            extracted.text_quality,
+                            extracted.bangla_char_count,
+                            extracted.replacement_char_count,
+                            extracted.suspicious_char_ratio,
                             metadata.title,
                             metadata.organization,
                             metadata.notice_type.value,
