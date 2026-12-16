@@ -1,0 +1,91 @@
+"""Offline tests for the secondary-source read-only POC."""
+import unittest
+from unittest.mock import Mock
+
+from secondary_source_poc import (
+    SOURCES,
+    ListingItem,
+    _extract_fields,
+    _host_allowed,
+    _is_article_url,
+    _listing_items,
+    _normalise_date,
+    _parse_detail,
+    _duplicate_groups,
+)
+
+
+class SecondarySourcePOCTests(unittest.TestCase):
+    def test_host_allowlist_rejects_lookalikes_and_http(self):
+        allowed = ["bdgovtnotice.com"]
+        self.assertTrue(_host_allowed("https://www.bdgovtnotice.com/post/", allowed))
+        self.assertFalse(_host_allowed("http://bdgovtnotice.com/post/", allowed))
+        self.assertFalse(_host_allowed("https://bdgovtnotice.com.evil.test/post/", allowed))
+
+    def test_article_url_rules_for_biddabari(self):
+        source = next(item for item in SOURCES if item["id"] == "biddabari")
+        self.assertTrue(_is_article_url("https://biddabari.com/job-circular-details/example", source))
+        self.assertFalse(_is_article_url("https://biddabari.com/public/job-circular", source))
+        self.assertFalse(_is_article_url("https://storage.biddabari.online/file.pdf", source))
+
+    def test_listing_parser_extracts_live_mcq_detail_links(self):
+        source = next(item for item in SOURCES if item["id"] == "live_mcq")
+        html = """
+        <article><h2><a href="/blog/sample-job-circular-2026">একটি সরকারি চাকরির নিয়োগ বিজ্ঞপ্তি ২০২৬</a></h2>
+        <p>প্রকাশ ১৫/১২/২০২৬</p></article>
+        <a href="/blog/category/job-circular">Category</a>
+        """
+        items = _listing_items(source, source["listing_urls"][0], html, 10)
+        self.assertEqual(len(items), 1)
+        self.assertIn("/blog/sample-job-circular-2026", items[0].detail_url)
+        self.assertIn("একটি সরকারি চাকরি", items[0].title)
+
+    def test_listing_parser_keeps_listing_only_card_without_inventing_detail_url(self):
+        source = next(item for item in SOURCES if item["id"] == "biddabari")
+        html = "<div><h4>বাংলাদেশের একটি সরকারি চাকরির নিয়োগ বিজ্ঞপ্তি</h4><p>Deadline 12 Jan 2027</p></div>"
+        items = _listing_items(source, source["listing_urls"][0], html, 10)
+        self.assertEqual(len(items), 1)
+        self.assertIsNone(items[0].detail_url)
+
+    def test_bengali_date_normalisation(self):
+        self.assertEqual(_normalise_date("১৫/১২/২০২৬"), "2026-12-15")
+        self.assertEqual(_normalise_date("2026-12-15"), "2026-12-15")
+        self.assertIsNone(_normalise_date("32/13/2026"))
+
+    def test_extract_fields_only_returns_labelled_dates(self):
+        soup = Mock()
+        soup.find_all.return_value = []
+        fields = _extract_fields(
+            "আবেদন শুরু: ২২/১২/২০২৬। আবেদনের শেষ তারিখ: ২০/০১/২০২৭। গ্রেড-৯। মোট পদসংখ্যা: ১৩৮",
+            "Sample circular",
+            "https://example.com/post/",
+            soup,
+        )
+        self.assertEqual(fields["application_start"], "2026-12-22")
+        self.assertEqual(fields["application_deadline"], "2027-01-20")
+        self.assertEqual(fields["grade"], "9")
+        self.assertEqual(fields["vacancies"], 138)
+
+    def test_detail_parser_uses_heading_and_keeps_missing_fields_null(self):
+        item = ListingItem("live_mcq", "Live MCQ", "Listing title", "https://web.livemcq.com/blog/category/job-circular",
+                           "https://web.livemcq.com/blog/post", "Listing context")
+        html = "<html><h1>বিআইডব্লিউটিএ নিয়োগ বিজ্ঞপ্তি</h1><article><p>আবেদন শেষ তারিখ: ২০/০১/২০২৭</p></article></html>"
+        result = _parse_detail(item, html, item.detail_url)
+        self.assertEqual(result["title"], "বিআইডব্লিউটিএ নিয়োগ বিজ্ঞপ্তি")
+        self.assertEqual(result["application_deadline"], "2027-01-20")
+        self.assertIsNone(result["application_start"])
+        self.assertIsNone(result["organization"])
+
+    def test_duplicate_groups_match_same_normalised_title(self):
+        records = [
+            {"title": "বাংলাদেশ ব্যাংক নিয়োগ বিজ্ঞপ্তি ২০২৬", "source_id": "live_mcq", "detail_url": "a"},
+            {"title": "বাংলাদেশ ব্যাংক নিয়োগ বিজ্ঞপ্তি ২০২৬", "source_id": "biddabari", "detail_url": "b"},
+            {"title": "অন্য বিজ্ঞপ্তি", "source_id": "bd_govt_notice", "detail_url": "c"},
+        ]
+        groups = _duplicate_groups(records)
+        self.assertEqual(len(groups), 1)
+        self.assertEqual(set(groups[0]["sources"]), {"live_mcq", "biddabari"})
+
+
+if __name__ == "__main__":
+    unittest.main()
