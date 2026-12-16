@@ -69,16 +69,26 @@ def _request_json(session: requests.Session, path: str, params: dict[str, int]) 
 
 
 def _records_and_count(payload: dict[str, Any]) -> tuple[list[dict[str, Any]], int]:
-    data = payload.get("data")
-    if isinstance(data, dict):
-        records = data.get("data", data.get("items", []))
-        count = data.get("count", data.get("total", 0))
-    else:
-        records = payload.get("data", payload.get("items", []))
-        count = payload.get("count", payload.get("total", 0))
+    """Read Teletalk's current envelope (count + govtJobs), with legacy fallbacks."""
+    # Current Alljobs API response:
+    # {"status": "success", "count": 419, "govtJobs": [{...}, ...]}
+    records: Any = payload.get("govtJobs")
+    count: Any = payload.get("count", 0)
+
+    # Keep compatibility with older/nested response formats used by tests
+    # and any future API version that changes its response envelope.
+    if records is None:
+        data = payload.get("data")
+        if isinstance(data, dict):
+            records = data.get("data", data.get("items", data.get("govtJobs", [])))
+            count = data.get("count", data.get("total", count))
+        elif isinstance(data, list):
+            records = data
+        else:
+            records = payload.get("items", [])
 
     if not isinstance(records, list):
-        raise TeletalkAPIError("API response did not contain a record list.")
+        raise TeletalkAPIError("API response did not contain a record list in 'govtJobs' or 'data'.")
     clean = [item for item in records if isinstance(item, dict)]
     try:
         total = int(count or 0)
