@@ -74,7 +74,7 @@ class SecondarySourcePOCTests(unittest.TestCase):
         self.assertEqual(result["title"], "বিআইডব্লিউটিএ নিয়োগ বিজ্ঞপ্তি")
         self.assertEqual(result["application_deadline"], "2027-01-20")
         self.assertIsNone(result["application_start"])
-        self.assertIsNone(result["organization"])
+        self.assertEqual(result["organization"], "বিআইডব্লিউটিএ")
 
     def test_duplicate_groups_match_same_normalised_title(self):
         records = [
