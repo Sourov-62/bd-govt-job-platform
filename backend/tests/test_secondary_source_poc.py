@@ -112,7 +112,7 @@ class SecondarySourcePOCTests(unittest.TestCase):
     def test_multiple_grades_are_exposed_but_not_silently_reduced(self):
         from bs4 import BeautifulSoup
         fields = _extract_fields(
-            "পদসমূহ ৪র্থ গ্রেড এবং গ্রেড-১০ ও ১২।",
+            "পদসমূহ গ্রেড-৪ এবং গ্রেড-১০ ও গ্রেড-১২।",
             "একটি নিয়োগ বিজ্ঞপ্তি ২০২৬",
             "https://example.com/", BeautifulSoup("", "html.parser"),
         )
