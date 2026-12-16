@@ -127,7 +127,7 @@ def main() -> None:
                         if extracted.is_likely_scanned:
                             likely_scanned += 1
                         logging.info(
-                            "[notice:%s] pages=%s | text_pages=%s | likely_scanned=%s | text_quality=%s | bangla_chars=%s | replacement_chars=%s | suspicious_ratio=%.4f | sha256=%s",
+                            "[notice:%s] pages=%s | text_pages=%s | likely_scanned=%s | text_quality=%s | bangla_chars=%s | replacement_chars=%s | suspicious_ratio=%.4f | ocr_status=%s | sha256=%s",
                             notice.externalNoticeId,
                             extracted.page_count,
                             extracted.pages_with_text,
@@ -136,13 +136,14 @@ def main() -> None:
                             extracted.bangla_char_count,
                             extracted.replacement_char_count,
                             extracted.suspicious_char_ratio,
+                            extracted.ocr_status,
                             pdf.sha256,
                         )
                         preview = extracted.text[:1200].strip()
                         if preview:
                             logging.info("[notice:%s] TEXT PREVIEW BEGIN\n%s\nTEXT PREVIEW END", notice.externalNoticeId, preview)
                         else:
-                            logging.info("[notice:%s] No selectable text found; OCR would be a separate future step.", notice.externalNoticeId)
+                            logging.info("[notice:%s] No selectable text found after OCR fallback.", notice.externalNoticeId)
                     except (TeletalkPDFError, TeletalkPDFExtractionError) as exc:
                         failed += 1
                         logging.warning("[notice:%s] Extraction failed: %s", notice.externalNoticeId, exc)
@@ -236,7 +237,7 @@ def main() -> None:
                         metadata = extract_notice_metadata(extracted.text)
                         processed += 1
                         logging.info(
-                            "[notice:%s] text_quality=%s | bangla_chars=%s | replacement_chars=%s | suspicious_ratio=%.4f | title=%s | organization=%s | type=%s (confidence=%.2f) | publication_date=%s | exam_date=%s | sha256=%s",
+                            "[notice:%s] text_quality=%s | bangla_chars=%s | replacement_chars=%s | suspicious_ratio=%.4f | ocr_status=%s | title=%s | organization=%s | type=%s (confidence=%.2f) | publication_date=%s | exam_date=%s | sha256=%s",
                             notice.externalNoticeId,
                             extracted.text_quality,
                             extracted.bangla_char_count,
