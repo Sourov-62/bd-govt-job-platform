@@ -410,3 +410,75 @@ class SecondaryParserCompositeAndNoiseTests(unittest.TestCase):
         record = _parse_detail(item, html, "https://web.livemcq.com/blog/x")
         self.assertEqual(record["application_periods"], [{"start": "2026-11-16", "deadline": "2026-12-10"}])
         self.assertIsNone(record["application_url"])
+
+
+class SecondaryParserIncompleteApplicationWindowTests(unittest.TestCase):
+    def test_start_without_deadline_requires_review(self):
+        f = _fields("আবেদন শুরু: ০৩ ডিসেম্বর ২০২৬")
+        self.assertEqual(f["application_periods"], [
+            {"start": "2026-12-03", "deadline": None}
+        ])
+        self.assertIn("application_period_count_mismatch", f["validation_flags"])
+        self.assertTrue(f["review_required"])
+
+    def test_deadline_without_start_requires_review(self):
+        f = _fields("আবেদনের শেষ তারিখ: ২৩ ডিসেম্বর ২০২৬")
+        self.assertEqual(f["application_periods"], [
+            {"start": None, "deadline": "2026-12-23"}
+        ])
+        self.assertIn("application_period_count_mismatch", f["validation_flags"])
+        self.assertTrue(f["review_required"])
+
+
+def _fields_url(text, title="নিয়োগ বিজ্ঞপ্তি ২০২৬", url="https://example.com/"):
+    from bs4 import BeautifulSoup
+    return _extract_fields(text, title, url, BeautifulSoup("", "html.parser"))
+
+
+class SecondaryParserRealOutputAuditTests(unittest.TestCase):
+    """Regression cases found during the first real 30-record audit."""
+
+    def test_category_word_title_gives_position_count(self):
+        f = _fields_url("মোট পদসংখ্যা: ১৩৮", "বিআইডব্লিউটিএ নিয়োগ ২০২৬ | ১৭ ক্যাটাগরিতে ১৩৮ পদে আবেদন")
+        self.assertEqual((f["position_count"], f["vacancies"]), (17, 138))
+        self.assertNotIn("vacancy_title_detail_mismatch", f["validation_flags"])
+
+    def test_commas_in_a_real_office_name_do_not_reject_it(self):
+        f = _fields_url("আবেদন শুরু: ১০ ডিসেম্বর ২০২৬",
+                        "কর কমিশনারের কার্যালয়, কর অঞ্চল-১৮, ঢাকা জেলা নিয়োগ বিজ্ঞপ্তি")
+        self.assertEqual(f["organization"], "কর কমিশনারের কার্যালয়, কর অঞ্চল-১৮, ঢাকা জেলা")
+
+    def test_rejection_reason_is_reported(self):
+        f = _fields_url("প্রতিষ্ঠান: সহকারী পরিচালক, গোয়েন্দা সহকারী")
+        self.assertEqual(f["organization_rejections"][0]["reason"], "list_of_positions")
+
+    def test_deadline_before_start_is_flagged(self):
+        f = _fields_url("আবেদন শুরু: ১০ ডিসেম্বর ২০২৬\\nআবেদন শেষ: ০১ নভেম্বর ২০২৬")
+        self.assertIn("application_period_inverted", f["validation_flags"])
+
+    def test_several_deadlines_without_starts_need_review(self):
+        f = _fields_url("আবেদন শেষ: ২৬ নভেম্বর ২০২৬\\nআবেদনের শেষ তারিখ: ১৬ নভেম্বর ২০২৬")
+        self.assertIn("multiple_date_candidates_review_required", f["validation_flags"])
+        self.assertTrue(f["review_required"])
+
+    def test_no_application_dates_requires_review(self):
+        f = _fields_url("মোট পদসংখ্যা: ১০")
+        self.assertIn("no_application_dates_found", f["review_reasons"])
+        self.assertTrue(f["review_required"])
+
+    def test_application_start_before_publication_is_flagged(self):
+        f = _fields_url("প্রকাশিত: ২৭ নভেম্বর ২০২৬\\nআবেদন শুরু: ২০ নভেম্বর ২০২৬\\nআবেদন শেষ: ০৭ জানুয়ারি ২০২৭")
+        self.assertIn("application_start_before_publication", f["validation_flags"])
+
+    def test_url_slug_vacancy_mismatch_is_flagged(self):
+        f = _fields_url("মোট পদসংখ্যা: ৫৪", url="https://biddabari.com/job-circular-details/tax-zone-dinajpur-job-circular-2026-6-categories-27-posts")
+        self.assertIn("vacancy_url_slug_mismatch", f["validation_flags"])
+
+    def test_agreeing_url_slug_fills_position_count(self):
+        f = _fields_url("মোট পদসংখ্যা: ১৫৫", url="https://biddabari.com/job-circular-details/parliament-job-circular-2026-28-categories-155-posts")
+        self.assertEqual(f["position_count"], 28)
+        self.assertNotIn("vacancy_url_slug_mismatch", f["validation_flags"])
+
+    def test_plain_posts_slug_agreeing_with_vacancy_is_quiet(self):
+        f = _fields_url("মোট পদসংখ্যা: ১৩৮", url="https://web.livemcq.com/blog/biwta-job-circular-2026-138-posts")
+        self.assertNotIn("vacancy_url_slug_mismatch", f["validation_flags"])
