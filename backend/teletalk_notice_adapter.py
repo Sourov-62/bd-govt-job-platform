@@ -5,12 +5,11 @@ import hashlib
 import json
 from datetime import datetime
 from typing import Any
-from urllib.parse import quote
 
 from models.notice import NoticeCandidate, NoticeType
+from teletalk_attachment import classify_teletalk_attachment
 
 API_BASE = "https://alljobs.teletalk.com.bd/api/v1"
-MEDIA_BASE = "https://alljobs.teletalk.com.bd/media/"
 SOURCE_ID = "teletalk_alljobs"
 
 
@@ -21,16 +20,6 @@ def _parse_datetime(value: Any) -> datetime | None:
         return datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
     except ValueError:
         return None
-
-
-def _pdf_url(value: Any) -> str | None:
-    """Build a media URL only for a relative notice_file path from the API."""
-    if not isinstance(value, str):
-        return None
-    path = value.strip().lstrip("/")
-    if not path.startswith("notice_file/") or ".." in path.split("/"):
-        return None
-    return MEDIA_BASE + quote(path, safe="/")
 
 
 def _notice_type(record: dict[str, Any]) -> tuple[NoticeType, float]:
@@ -59,6 +48,7 @@ def build_notice_candidate(record: dict[str, Any]) -> NoticeCandidate:
     if notice_id is None:
         raise ValueError("Notice record has no id or job_id")
 
+    attachment = classify_teletalk_attachment(record.get("notice_upload"))
     return NoticeCandidate(
         externalNoticeId=str(notice_id),
         relatedJobId=str(record.get("job_id")) if record.get("job_id") else None,
@@ -66,7 +56,9 @@ def build_notice_candidate(record: dict[str, Any]) -> NoticeCandidate:
         title=str(title)[:300],
         noticeType=notice_type,
         noticeDate=_parse_datetime(record.get("published_date")),
-        pdfUrl=_pdf_url(record.get("notice_upload")),
+        pdfUrl=attachment.url if attachment.attachment_type == "pdf" else None,
+        attachmentUrl=attachment.url,
+        attachmentType=attachment.attachment_type,
         sourceId=SOURCE_ID,
         sourceUrl=f"{API_BASE}/govt-jobs/notice-list?page=1&limit=20",
         sourceDocumentHash=digest,
