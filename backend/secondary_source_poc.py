@@ -288,10 +288,10 @@ def _normalise_date(raw: str, default_year: int | None = None) -> str | None:
     return None
 
 
-def _date_tokens(text: str, default_year: int | None = None) -> list[dict[str, str]]:
+def _date_tokens(text: str, default_year: int | None = None) -> list[dict[str, Any]]:
     normal = text.translate(BN_DIGITS)
     matches = list(_DATE_TOKEN_PATTERN.finditer(normal))
-    results: list[dict[str, str]] = []
+    results: list[dict[str, Any]] = []
     for index, match in enumerate(matches):
         raw = match.group(1)
         year = default_year
@@ -304,7 +304,7 @@ def _date_tokens(text: str, default_year: int | None = None) -> list[dict[str, s
                 year = int(next_year.group(1))
         value = _normalise_date(raw, year)
         if value and (not results or results[-1]["value"] != value):
-            results.append({"value": value, "raw": raw})
+            results.append({"value": value, "raw": raw, "pos": match.start(), "end": match.end()})
     # If a range crosses December -> January, the second date belongs to next year.
     if len(results) >= 2:
         first = datetime.fromisoformat(results[0]["value"])
@@ -313,6 +313,42 @@ def _date_tokens(text: str, default_year: int | None = None) -> list[dict[str, s
             if first.month == 12 and current.month == 1 and current.year == first.year:
                 item["value"] = item["value"][:4] + "-01-" + item["value"][8:]
     return results
+
+
+_AGE_WORD = re.compile(r"বয়স|\bage\b", re.I)
+_AGE_AFTER = re.compile(r"\s*(?:ইং\s*)?তারিখে?[^,;।\n]{0,25}(?:বয়স|\bage\b)", re.I)
+_FEE_WORD = re.compile(r"(?<![\w\u0980-\u09FF])(?:ফি|ফী|fees?)(?![\w\u0980-\u09FF])", re.I)
+# "ফি জমার শেষ তারিখ", "পরীক্ষার ফি জমা দেওয়ার শেষ তারিখ", "fee payment deadline" ...
+_FEE_LABEL = (
+    r"(?<![\w\u0980-\u09FF])(?:পরীক্ষার\s+)?(?:আবেদন\s+)?(?:ফি|ফী|fees?)\s+"
+    r"[^\n:：।.]{0,30}?(?:শেষ\s*তারিখ|deadline|last\s*date)"
+)
+_FEE_LABEL_RE = re.compile(_FEE_LABEL, re.I)
+FEE_KEY = "__fee__"
+
+
+def _drop_non_application_dates(text: str, tokens: list[dict[str, Any]],
+                                drop: tuple[str, ...] = ("age", "fee")) -> list[dict[str, Any]]:
+    """Remove dates whose own clause says they are an age cutoff or a fee date."""
+    normal = text.translate(BN_DIGITS)
+    kept: list[dict[str, Any]] = []
+    previous_end = 0
+    for token in tokens:
+        start, end = token.get("pos"), token.get("end")
+        if start is None or end is None:
+            kept.append(token)
+            continue
+        sentence_start = max(normal.rfind("।", 0, start), normal.rfind("\n", 0, start)) + 1
+        before = re.split(r"[,;]", normal[max(sentence_start, previous_end):start])[-1]
+        dropped = False
+        if "age" in drop and (_AGE_WORD.search(before) or _AGE_AFTER.match(normal[end:end + 45])):
+            dropped = True
+        elif "fee" in drop and _FEE_WORD.search(before):
+            dropped = True
+        previous_end = end
+        if not dropped:
+            kept.append(token)
+    return kept
 
 
 def _labelled_dates(text: str, labels: tuple[str, ...], default_year: int | None = None) -> list[dict[str, str]]:
@@ -325,18 +361,22 @@ def _labelled_dates(text: str, labels: tuple[str, ...], default_year: int | None
         "বয়সসীমা গণনার তারিখ", "বয়সসীমা গণনার তারিখ", "বয়স নির্ধারণের তারিখ",
         "বয়স নির্ধারণের তারিখ", "বয়স গণনার তারিখ", "বয়স গণনার তারিখ",
         "age calculation date", "age reckoning date",
+        "বিজ্ঞপ্তির তারিখ", "বিজ্ঞপ্তি তারিখ", "circular date",
+        "পরীক্ষার তারিখ", "লিখিত পরীক্ষার তারিখ", "exam date",
+        "স্মারক নং", "স্মারক নম্বর",
     )
     # Match labels across the complete text, not only at line boundaries.
     # Some source pages flatten table rows into one line of text.
     ordered_labels = sorted(all_date_labels, key=len, reverse=True)
     label_pattern = re.compile(
-        r"(?P<label>" + "|".join(re.escape(label) for label in ordered_labels) + r")(?=$|[\s:：-])",
+        r"(?P<label>" + _FEE_LABEL + "|" + "|".join(re.escape(label) for label in ordered_labels) + r")(?=$|[\s:：-])",
         re.I,
     )
     matches = list(label_pattern.finditer(text))
     wanted = {label.casefold() for label in labels}
     for index, match in enumerate(matches):
-        if match.group("label").casefold() not in wanted:
+        label_key = FEE_KEY if _FEE_LABEL_RE.fullmatch(match.group("label")) else match.group("label").casefold()
+        if label_key not in wanted:
             continue
         segment_start = match.end()
         segment_end = matches[index + 1].start() if index + 1 < len(matches) else len(text)
@@ -361,7 +401,10 @@ def _labelled_dates(text: str, labels: tuple[str, ...], default_year: int | None
             sentence = text[sentence_start:sentence_end]
             windows = [sentence[-220:]]
         for window in windows:
-            dates = _date_tokens(window, default_year)
+            dates = _drop_non_application_dates(
+                window, _date_tokens(window, default_year),
+                () if label_key == FEE_KEY else ("age", "fee"),
+            )
             evidence = (match.group("label") + ": " + window)[:220]
             for date in dates:
                 if date["value"] not in {item["value"] for item in found}:
@@ -371,6 +414,67 @@ def _labelled_dates(text: str, labels: tuple[str, ...], default_year: int | None
                         "raw": date["raw"],
                     })
     return found
+
+
+_MEMO_RE = re.compile(
+    r"(?:স্মারক\s*(?:নং|নম্বর)|memo(?:randum)?\s*(?:no\.?|number))"
+    r"(?:(?!আবেদন|application)[^।]){0,160}?(?:তারিখ|date)\s*[:：\-ঃ]?\s*",
+    re.I,
+)
+
+
+def _memorandum_date(text: str, default_year: int | None = None) -> dict[str, str] | None:
+    """Date printed next to the circular's memorandum number, with its evidence."""
+    for match in _MEMO_RE.finditer(text):
+        tokens = _date_tokens(text[match.end():match.end() + 70], default_year)
+        if tokens:
+            end = match.end() + tokens[0]["end"]
+            return {"value": tokens[0]["value"], "evidence": text[match.start():end][:220]}
+    return None
+
+
+_CATEGORY_VACANCY_RE = re.compile(
+    r"([0-9,]+)\s*(?:টি\s*)?পদে(?:র)?\s*(?:মোট\s*)?([0-9,]+)\s*(?:জন|টি)", re.I,
+)
+
+
+def _category_vacancy(value: str) -> dict[str, Any] | None:
+    """Parse "২৮ পদে ১৫৫ জন" as 28 categories and 155 vacancies."""
+    match = _CATEGORY_VACANCY_RE.search(value.translate(BN_DIGITS))
+    if not match:
+        return None
+    try:
+        positions = int(match.group(1).replace(",", ""))
+        vacancies = int(match.group(2).replace(",", ""))
+    except ValueError:
+        return None
+    if 0 < positions <= vacancies < 100000:
+        return {"position_count": positions, "vacancies": vacancies, "evidence": match.group(0)[:160]}
+    return None
+
+
+_POSITION_WORDS = (
+    "সহকারী", "পরিচালক", "কর্মকর্তা", "প্রকৌশলী", "ইন্সট্রাক্টর", "ইন্সপেক্টর", "কনস্টেবল",
+    "অফিসার", "অপারেটর", "সার্ভেয়ার", "ড্রাইভার", "পিয়ন", "নার্স", "টেকনিশিয়ান", "অফিস সহায়ক",
+)
+_NOT_ORGANIZATION_WORDS = re.compile(
+    r"বয়স|যোগ্যতা|বেতন|শিক্ষাগত|অভিজ্ঞতা|টাকা|গ্রেড|আবেদন|পদে|জনের|জনকে|হতে হবে|\bage\b|\bsalary\b",
+    re.I,
+)
+
+
+def _organization_rejection(candidate: str) -> str | None:
+    """Why a candidate cannot be an organization name, or None when it looks plausible."""
+    normal = candidate.translate(BN_DIGITS)
+    if sum(ch.isdigit() for ch in normal) >= 4:
+        return "digit_heavy"
+    if _NOT_ORGANIZATION_WORDS.search(normal):
+        return "eligibility_or_salary_text"
+    separators = len(re.findall(r"[,،;|]", candidate))
+    position_hits = sum(1 for word in _POSITION_WORDS if word in candidate)
+    if position_hits >= 2 or (separators and position_hits) or separators >= 2:
+        return "list_of_positions"
+    return None
 
 
 def _single_date(items: list[dict[str, str]]) -> dict[str, str] | None:
@@ -383,9 +487,11 @@ def _extract_fields(text: str, title: str, source_url: str, soup: BeautifulSoup)
     default_year = int(title_year_match.group(1)) if title_year_match else None
 
     published_dates = _labelled_dates(
-        text, ("প্রকাশের তারিখ", "বিজ্ঞপ্তি প্রকাশ", "প্রকাশিত", "published", "publication date"),
+        text, ("প্রকাশের তারিখ", "বিজ্ঞপ্তি প্রকাশ", "প্রকাশিত", "published", "publication date",
+               "বিজ্ঞপ্তির তারিখ", "বিজ্ঞপ্তি তারিখ", "circular date"),
         default_year,
     )
+    memorandum = _memorandum_date(text, default_year)
     start_dates = _labelled_dates(
         text, ("অনলাইন আবেদন শুরু", "আবেদন শুরু", "আবেদনের শুরুর তারিখ",
                "আবেদন শুরুর তারিখ", "application start", "application begins"),
@@ -397,11 +503,13 @@ def _extract_fields(text: str, title: str, source_url: str, soup: BeautifulSoup)
         default_year,
     )
 
+    fee_dates = _labelled_dates(text, (FEE_KEY,), default_year)
+
     # Narrative ranges such as "আবেদন চলবে ৩০ নভেম্বর থেকে ২৭ ডিসেম্বর ২০২৬".
     if not start_dates or not deadline_dates:
         for line in text.splitlines():
             if re.search(r"আবেদন\s*(?:চলবে|করতে পারবেন|গ্রহণ করা হবে)", line):
-                dates = _date_tokens(line, default_year)
+                dates = _drop_non_application_dates(line, _date_tokens(line, default_year))
                 if len(dates) >= 2:
                     if not start_dates:
                         start_dates = [{"value": dates[0]["value"], "raw": dates[0]["raw"], "evidence": line[:220]}]
@@ -426,6 +534,18 @@ def _extract_fields(text: str, title: str, source_url: str, soup: BeautifulSoup)
                 vacancy_breakdown = parts
                 vacancy_evidence = match.group(0)[:160]
                 break
+    body_category = _category_vacancy(text)
+    title_category = _category_vacancy(title)
+    position_count = None
+    position_count_evidence = None
+    if body_category or title_category:
+        chosen = body_category or title_category
+        position_count = chosen["position_count"]
+        position_count_evidence = chosen["evidence"]
+    if vacancy is None and body_category:
+        vacancy = body_category["vacancies"]
+        vacancy_breakdown = [vacancy]
+        vacancy_evidence = body_category["evidence"]
     if vacancy is None:
         vacancy_patterns = (
             r"(?:মোট\s*)?(?:পদসংখ্যা|পদ সংখ্যা|শূন্যপদ|শূন্য পদ|পদে|জনবল)\s*[:：\-]?\s*([0-9,]+)",
@@ -447,8 +567,16 @@ def _extract_fields(text: str, title: str, source_url: str, soup: BeautifulSoup)
 
     title_vacancy = None
     title_match = re.search(r"([0-9,]+)\s*(?:টি\s*)?(?:পদ|জন)", title.translate(BN_DIGITS), re.I)
-    if title_match:
+    if title_category:
+        title_vacancy = title_category["vacancies"]
+    elif title_match:
         title_vacancy = int(title_match.group(1).replace(",", ""))
+    vacancy_from_title_only = False
+    if vacancy is None and title_category:
+        vacancy = title_category["vacancies"]
+        vacancy_breakdown = [vacancy]
+        vacancy_evidence = "title: " + title_category["evidence"]
+        vacancy_from_title_only = True
 
     grade_values: list[int] = []
     grade_evidence: list[str] = []
@@ -484,6 +612,7 @@ def _extract_fields(text: str, title: str, source_url: str, soup: BeautifulSoup)
 
     organization = None
     organization_evidence = None
+    organization_rejected = False
     # WordPress tables often put the value on the line after the label.
     org_patterns = (
         r"(?:প্রতিষ্ঠান|নিয়োগকারী প্রতিষ্ঠান|নিয়োগকারী প্রতিষ্ঠান|সংস্থা|organization)\s*[:：]?\s*\n\s*([^\n।|]{3,120})",
@@ -494,6 +623,9 @@ def _extract_fields(text: str, title: str, source_url: str, soup: BeautifulSoup)
         if org_match:
             candidate = _clean_text(org_match.group(1)).strip(" :：-")
             if 3 <= len(candidate) <= 100:
+                if _organization_rejection(candidate):
+                    organization_rejected = True
+                    continue
                 organization = candidate[:160]
                 organization_evidence = org_match.group(0)[:220]
                 break
@@ -503,10 +635,14 @@ def _extract_fields(text: str, title: str, source_url: str, soup: BeautifulSoup)
             title, maxsplit=1, flags=re.I,
         )[0]
         title_prefix = re.sub(r"^[\d০-৯,\s|:：-]*(?:পদে\s*)?", "", title_prefix).strip(" |:-–")
+        title_prefix = re.split(r"[\d০-৯,]+\s*(?:টি\s*)?(?:পদ|জন)", title_prefix)[0].strip(" |:-–")
         title_prefix = re.sub(r"\s*(?:২০২\d|202\d).*?$", "", title_prefix).strip(" |:-–")
         if 3 <= len(title_prefix) <= 100:
-            organization = title_prefix[:160]
-            organization_evidence = title[:220]
+            if _organization_rejection(title_prefix):
+                organization_rejected = True
+            else:
+                organization = title_prefix[:160]
+                organization_evidence = title[:220]
 
     application_url = None
     application_url_evidence = None
@@ -544,12 +680,27 @@ def _extract_fields(text: str, title: str, source_url: str, soup: BeautifulSoup)
         validation_flags.append("application_period_count_mismatch")
     if len(grade_values) > 1:
         validation_flags.append("multiple_grade_values_review_required")
+    complete_periods = {
+        (start_dates[i]["value"], deadline_dates[i]["value"])
+        for i in range(min(len(start_dates), len(deadline_dates)))
+    }
+    if len(complete_periods) >= 2 or len(published_dates) >= 2:
+        validation_flags.append("composite_article_review_required")
+    if organization_rejected:
+        validation_flags.append("organization_candidate_rejected")
+    if vacancy_from_title_only:
+        validation_flags.append("vacancy_from_title_only")
+    if memorandum and not published_dates:
+        validation_flags.append("publication_date_unconfirmed_memorandum_only")
 
     evidence = {
         "publication_date": published_dates,
         "application_start": start_dates,
         "application_deadline": deadline_dates,
+        "fee_payment_deadline": fee_dates,
+        "memorandum_date": memorandum,
         "vacancies": vacancy_evidence,
+        "position_count": position_count_evidence,
         "vacancy_breakdown": vacancy_breakdown,
         "title_vacancy": title_vacancy,
         "grade": grade_evidence,
@@ -559,22 +710,45 @@ def _extract_fields(text: str, title: str, source_url: str, soup: BeautifulSoup)
     return {
         "organization": organization,
         "publication_date": published_dates[0]["value"] if len(published_dates) == 1 else None,
+        "publication_dates": [item["value"] for item in published_dates],
         "application_start": start_dates[0]["value"] if len(start_dates) == 1 else None,
         "application_deadline": deadline_dates[0]["value"] if len(deadline_dates) == 1 else None,
+        "memorandum_date": memorandum["value"] if memorandum else None,
+        "fee_payment_deadline": fee_dates[0]["value"] if len(fee_dates) == 1 else None,
+        "fee_payment_deadlines": [item["value"] for item in fee_dates],
         "application_periods": [
             {"start": start_dates[i]["value"] if i < len(start_dates) else None,
              "deadline": deadline_dates[i]["value"] if i < len(deadline_dates) else None}
             for i in range(max(len(start_dates), len(deadline_dates)))
         ],
         "vacancies": vacancy,
+        "position_count": position_count,
         "vacancy_breakdown": vacancy_breakdown,
         "grade": grade,
         "grades": grade_values,
         "application_url": application_url,
         "attachments": attachments[:20],
         "validation_flags": validation_flags,
+        "review_required": bool(validation_flags),
         "evidence": evidence,
     }
+
+_NOISE_SELECTORS = (
+    "script", "style", "noscript", "nav", "aside", "form",
+    '[id*="comment"]', '[class*="comment"]', '[id*="respond"]',
+    '[class*="related"]', '[id*="related"]', ".post-navigation",
+)
+
+
+def _strip_noise(node: Any) -> None:
+    """Remove comments, related-post blocks and page chrome before any text is read."""
+    for selector in _NOISE_SELECTORS:
+        for element in node.select(selector):
+            try:
+                element.decompose()
+            except Exception:  # already removed together with a parent
+                continue
+
 
 def _parse_detail(item: ListingItem, html: str, final_url: str) -> dict[str, Any]:
     soup = BeautifulSoup(html, "html.parser")
@@ -594,6 +768,7 @@ def _parse_detail(item: ListingItem, html: str, final_url: str) -> dict[str, Any
         soup.select_one(".blog-content") or soup.select_one("article") or
         soup.find("main") or soup.body or soup
     )
+    _strip_noise(content_node)
     body_text = content_node.get_text("\n", strip=True)
     body_text = body_text[:100000]
     fields = _extract_fields(body_text, title, final_url, content_node)
