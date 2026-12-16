@@ -316,7 +316,6 @@ def _date_tokens(text: str, default_year: int | None = None) -> list[dict[str, s
 
 
 def _labelled_dates(text: str, labels: tuple[str, ...], default_year: int | None = None) -> list[dict[str, str]]:
-    lines = text.splitlines()
     found: list[dict[str, str]] = []
     all_date_labels = (
         "প্রকাশের তারিখ", "বিজ্ঞপ্তি প্রকাশ", "প্রকাশিত", "published", "publication date",
@@ -324,23 +323,29 @@ def _labelled_dates(text: str, labels: tuple[str, ...], default_year: int | None
         "application start", "application begins", "অনলাইন আবেদন শেষ", "আবেদনের শেষ তারিখ",
         "আবেদনের শেষ", "আবেদন শেষ", "শেষ তারিখ", "deadline", "last date",
     )
-    for index, line in enumerate(lines):
-        lowered = line.lower()
-        if not any(label.lower() in lowered for label in labels):
+    # Match labels across the complete text, not only at line boundaries.
+    # Some source pages flatten table rows into one line of text.
+    ordered_labels = sorted(all_date_labels, key=len, reverse=True)
+    label_pattern = re.compile(
+        r"(?P<label>" + "|".join(re.escape(label) for label in ordered_labels) + r")(?=$|[\\s:：-])",
+        re.I,
+    )
+    matches = list(label_pattern.finditer(text))
+    wanted = {label.casefold() for label in labels}
+    for index, match in enumerate(matches):
+        if match.group("label").casefold() not in wanted:
             continue
-        # Labels and values may be separate table rows. Stop before the next field label.
-        window_lines = [line]
-        for following in lines[index + 1:index + 3]:
-            if any(marker.lower() in following.lower() for marker in all_date_labels):
-                break
-            window_lines.append(following)
-        window = " ".join(window_lines)[:260]
+        segment_start = match.end()
+        segment_end = matches[index + 1].start() if index + 1 < len(matches) else len(text)
+        # Keep a short evidence window. It may span adjacent HTML table rows.
+        window = text[segment_start:segment_end].lstrip(" \\t:：-")[:260]
         dates = _date_tokens(window, default_year)
+        evidence = (match.group("label") + ": " + window)[:220]
         for date in dates:
             if date["value"] not in {item["value"] for item in found}:
                 found.append({
                     "value": date["value"],
-                    "evidence": window[:220],
+                    "evidence": evidence,
                     "raw": date["raw"],
                 })
     return found
