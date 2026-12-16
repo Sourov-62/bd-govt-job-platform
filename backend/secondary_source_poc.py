@@ -215,7 +215,7 @@ def _listing_items(source: dict[str, Any], listing_url: str, html: str, limit: i
     # page. Keep those as listing-only observations rather than inventing URLs.
     if len(found) < limit:
         seen_titles = {item.title for item in found.values()}
-        for heading in soup.find_all(["h2", "h3", "h4", "h5"]):
+        for heading in soup.find_all(["h2", "h3", "h4", "h5", "h6"]):
             title = _clean_text(heading.get_text(" ", strip=True))
             if len(title) < 10 or title in seen_titles:
                 continue
