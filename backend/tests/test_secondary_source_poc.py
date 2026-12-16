@@ -129,6 +129,38 @@ class SecondarySourcePOCTests(unittest.TestCase):
         )
         self.assertEqual(fields["organization"], "বিয়াম ফাউন্ডেশন")
 
+    def test_publication_date_excludes_age_cutoff_and_application_dates(self):
+        from bs4 import BeautifulSoup
+        text = """বিজ্ঞপ্তি প্রকাশ:
+        ১৪ ডিসেম্বর ২০২৬
+        মোট পদসংখ্যা ১৩৮টি
+        গ্রেড-৯ থেকে গ্রেড-২০
+        বয়সসীমা গণনার তারিখ
+        ০১-১২-২০২৬
+        আবেদন শুরু: ২২ ডিসেম্বর ২০২৬
+        আবেদনের শেষ তারিখ: ২০ জানুয়ারি ২০২৭"""
+        fields = _extract_fields(
+            text, "BIWTA নিয়োগ বিজ্ঞপ্তি ২০২৬", "https://example.com/",
+            BeautifulSoup("", "html.parser"),
+        )
+        self.assertEqual(fields["publication_date"], "2026-12-14")
+        self.assertEqual(fields["application_start"], "2026-12-22")
+        self.assertEqual(fields["application_deadline"], "2027-01-20")
+        publication_evidence = fields["evidence"]["publication_date"]
+        self.assertEqual([item["value"] for item in publication_evidence], ["2026-12-14"])
+
+    def test_narrative_publication_date_does_not_capture_later_application_dates(self):
+        from bs4 import BeautifulSoup
+        text = """০৮ ডিসেম্বর ২০২৬ তারিখে প্রকাশিত এই বিজ্ঞপ্তি অনুযায়ী
+        অনলাইনে আবেদন চলবে ১৩ ডিসেম্বর ২০২৬ থেকে ১২ জানুয়ারি ২০২৭ পর্যন্ত।"""
+        fields = _extract_fields(
+            text, "ভূমি মন্ত্রণালয় নিয়োগ বিজ্ঞপ্তি ২০২৬", "https://example.com/",
+            BeautifulSoup("", "html.parser"),
+        )
+        self.assertEqual(fields["publication_date"], "2026-12-08")
+        self.assertEqual(fields["application_start"], "2026-12-13")
+        self.assertEqual(fields["application_deadline"], "2027-01-12")
+
     def test_source_post_date_is_not_used_as_circular_publication_date(self):
         item = ListingItem("bd_govt_notice", "BD Govt Notice", "Circular title", "https://bdgovtnotice.com/",
                            "https://bdgovtnotice.com/post/", "Listing context")
