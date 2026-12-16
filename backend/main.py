@@ -242,6 +242,7 @@ def main() -> None:
                             extracted.bangla_char_count,
                             extracted.replacement_char_count,
                             extracted.suspicious_char_ratio,
+                            extracted.ocr_status,
                             metadata.title,
                             metadata.organization,
                             metadata.notice_type.value,
