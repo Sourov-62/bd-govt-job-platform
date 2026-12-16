@@ -3,10 +3,31 @@
 import unittest
 from unittest.mock import Mock
 
-from teletalk_adapter import build_candidate, fetch_all_pages
+from teletalk_adapter import _records_and_count, build_candidate, fetch_all_pages
 
 
 class TeletalkAdapterTests(unittest.TestCase):
+    def test_records_and_count_reads_current_teletalk_envelope(self):
+        jobs = [{"job_id": "GJOB001"}, {"job_id": "GJOB002"}]
+        records, total = _records_and_count({
+            "status": "success",
+            "statusCode": 200,
+            "count": 419,
+            "govtJobs": jobs,
+        })
+        self.assertEqual(records, jobs)
+        self.assertEqual(total, 419)
+
+    def test_records_and_count_supports_legacy_data_envelope(self):
+        jobs = [{"job_id": "GJOB001"}]
+        records, total = _records_and_count({
+            "status": "success",
+            "data": jobs,
+            "count": 1,
+        })
+        self.assertEqual(records, jobs)
+        self.assertEqual(total, 1)
+
     def test_build_candidate_keeps_unknown_fields_empty(self):
         candidate = build_candidate({
             "id": 7,
@@ -41,21 +62,16 @@ class TeletalkAdapterTests(unittest.TestCase):
         self.assertIsNone(candidate.vacancies)
 
     def test_fetch_all_pages_deduplicates_job_ids(self):
-        # The live API returns full pages of 20, followed by a short final page.
         first_page = [{"job_id": f"GJOB{i:03d}"} for i in range(1, 21)]
-        second_page = [
-            {"job_id": "GJOB020"},  # Duplicate from page one.
-            {"job_id": "GJOB021"},
-        ]
-
+        second_page = [{"job_id": "GJOB020"}, {"job_id": "GJOB021"}]
         responses = []
         for records in (first_page, second_page):
             response = Mock()
             response.raise_for_status = Mock()
             response.json.return_value = {
                 "status": "success",
-                "data": records,
                 "count": 21,
+                "govtJobs": records,
             }
             responses.append(response)
 
