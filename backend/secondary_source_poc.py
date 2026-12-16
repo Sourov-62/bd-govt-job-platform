@@ -322,6 +322,9 @@ def _labelled_dates(text: str, labels: tuple[str, ...], default_year: int | None
         "অনলাইন আবেদন শুরু", "আবেদন শুরু", "আবেদনের শুরুর তারিখ", "আবেদন শুরুর তারিখ",
         "application start", "application begins", "অনলাইন আবেদন শেষ", "আবেদনের শেষ তারিখ",
         "আবেদনের শেষ", "আবেদন শেষ", "শেষ তারিখ", "deadline", "last date",
+        "বয়সসীমা গণনার তারিখ", "বয়সসীমা গণনার তারিখ", "বয়স নির্ধারণের তারিখ",
+        "বয়স নির্ধারণের তারিখ", "বয়স গণনার তারিখ", "বয়স গণনার তারিখ",
+        "age calculation date", "age reckoning date",
     )
     # Match labels across the complete text, not only at line boundaries.
     # Some source pages flatten table rows into one line of text.
@@ -337,8 +340,9 @@ def _labelled_dates(text: str, labels: tuple[str, ...], default_year: int | None
             continue
         segment_start = match.end()
         segment_end = matches[index + 1].start() if index + 1 < len(matches) else len(text)
-        # Most labels precede their value. Narrative wording such as
-        # "২০ নভেম্বর ... প্রকাশিত হয়েছে" places the date before the label.
+        # Most labels precede their value. "প্রকাশিত" can occur either
+        # before or after its date, so inspect only that sentence to avoid
+        # accidentally treating later application/age-cutoff dates as publication.
         windows = [text[segment_start:segment_end].lstrip(" \t:：-")[:260]]
         if match.group("label").casefold() == "প্রকাশিত":
             sentence_start = max(
@@ -346,9 +350,16 @@ def _labelled_dates(text: str, labels: tuple[str, ...], default_year: int | None
                 text.rfind(".", 0, match.start()),
                 text.rfind("\n", 0, match.start()),
             ) + 1
-            prefix = text[sentence_start:match.start()][-180:]
-            if prefix.strip():
-                windows.append(prefix)
+            sentence_ends = [
+                position for position in (
+                    text.find("।", match.end()),
+                    text.find(".", match.end()),
+                    text.find("\n", match.end()),
+                ) if position != -1
+            ]
+            sentence_end = min(sentence_ends) if sentence_ends else len(text)
+            sentence = text[sentence_start:sentence_end]
+            windows = [sentence[-220:]]
         for window in windows:
             dates = _date_tokens(window, default_year)
             evidence = (match.group("label") + ": " + window)[:220]
