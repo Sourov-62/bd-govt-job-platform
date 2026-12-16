@@ -76,6 +76,68 @@ class SecondarySourcePOCTests(unittest.TestCase):
         self.assertIsNone(result["application_start"])
         self.assertEqual(result["organization"], "বিআইডব্লিউটিএ")
 
+
+    def test_bengali_and_english_month_name_dates(self):
+        from secondary_source_poc import _normalise_date, _date_tokens
+        self.assertEqual(_normalise_date("৩০ নভেম্বর ২০২৬"), "2026-11-30")
+        self.assertEqual(_normalise_date("21 December 2026"), "2026-12-21")
+        self.assertEqual(_normalise_date("২২ ডিসেম্বর", 2026), "2026-12-22")
+        dates = _date_tokens("আবেদন ৩০ নভেম্বর থেকে ২৭ ডিসেম্বর ২০২৬", 2026)
+        self.assertEqual([x["value"] for x in dates], ["2026-11-30", "2026-12-27"])
+
+    def test_multiple_application_period_dates_are_not_collapsed(self):
+        from bs4 import BeautifulSoup
+        text = """অনলাইন আবেদন শুরু:
+৩০ নভেম্বর ২১ ডিসেম্বর ২০২৬ ইং সকাল ১০:০০ টা।
+অনলাইন আবেদন শেষ:
+২৭ ডিসেম্বর ২০২৬ ও ১৭ জানুয়ারি ২০২৭ রাত ১১:৫৯ মিনিট।"""
+        fields = _extract_fields(text, "বাংলাদেশ ব্যাংক নিয়োগ বিজ্ঞপ্তি ২০২৬", "https://example.com/", BeautifulSoup("", "html.parser"))
+        self.assertEqual([x["value"] for x in fields["application_start"] and fields["evidence"]["application_start"]], ["2026-11-30", "2026-12-21"])
+        self.assertEqual([x["value"] for x in fields["evidence"]["application_deadline"]], ["2026-12-27", "2027-01-17"])
+        self.assertEqual(len(fields["application_periods"]), 2)
+        self.assertNotIn("application_period_count_mismatch", fields["validation_flags"])
+
+    def test_composite_vacancies_are_summed_and_title_checked(self):
+        from bs4 import BeautifulSoup
+        fields = _extract_fields(
+            "মোট ০১+০১টি ক্যাটাগরি পদে ১৮+১৫০ জন যোগ্য প্রার্থী নিয়োগ দেওয়া হবে।",
+            "১৬৮ পদে বাংলাদেশ ব্যাংক নিয়োগ বিজ্ঞপ্তি ২০২৬",
+            "https://example.com/", BeautifulSoup("", "html.parser"),
+        )
+        self.assertEqual(fields["vacancies"], 168)
+        self.assertEqual(fields["vacancy_breakdown"], [18, 150])
+        self.assertEqual(fields["evidence"]["title_vacancy"], 168)
+        self.assertEqual(fields["validation_flags"], [])
+
+    def test_multiple_grades_are_exposed_but_not_silently_reduced(self):
+        from bs4 import BeautifulSoup
+        fields = _extract_fields(
+            "পদসমূহ ৪র্থ গ্রেড এবং গ্রেড-১০ ও ১২।",
+            "একটি নিয়োগ বিজ্ঞপ্তি ২০২৬",
+            "https://example.com/", BeautifulSoup("", "html.parser"),
+        )
+        self.assertIsNone(fields["grade"])
+        self.assertEqual(fields["grades"], [4, 10, 12])
+        self.assertIn("multiple_grade_values_review_required", fields["validation_flags"])
+
+    def test_biam_title_organization_fallback_is_clean(self):
+        from bs4 import BeautifulSoup
+        fields = _extract_fields(
+            "বিয়াম ফাউন্ডেশন কর্তৃপক্ষ হতে বিয়াম ফাউন্ডেশন নিয়োগ বিজ্ঞপ্তি প্রকাশ হয়েছে।",
+            "৬৫ পদে বিয়াম ফাউন্ডেশন নিয়োগ ২০২৬ সার্কুলার | BIAM Foundation Job Circular 2026",
+            "https://example.com/", BeautifulSoup("", "html.parser"),
+        )
+        self.assertEqual(fields["organization"], "বিয়াম ফাউন্ডেশন")
+
+    def test_source_post_date_is_not_used_as_circular_publication_date(self):
+        item = ListingItem("bd_govt_notice", "BD Govt Notice", "Circular title", "https://bdgovtnotice.com/",
+                           "https://bdgovtnotice.com/post/", "Listing context")
+        html = """<html><time datetime="2026-12-16T10:00:00+06:00">December 16, 2026</time>
+        <article><p>এই বিজ্ঞপ্তি ২০ নভেম্বর ২০২৬ তারিখে প্রকাশিত হয়েছে।</p></article></html>"""
+        result = _parse_detail(item, html, item.detail_url)
+        self.assertEqual(result["source_post_date"], "2026-12-16")
+        self.assertEqual(result["publication_date"], "2026-11-20")
+
     def test_duplicate_groups_match_same_normalised_title(self):
         records = [
             {"title": "বাংলাদেশ ব্যাংক নিয়োগ বিজ্ঞপ্তি ২০২৬", "source_id": "live_mcq", "detail_url": "a"},
