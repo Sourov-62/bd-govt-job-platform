@@ -237,7 +237,7 @@ def main() -> None:
                         metadata = extract_notice_metadata(extracted.text)
                         processed += 1
                         logging.info(
-                            "[notice:%s] text_quality=%s | bangla_chars=%s | replacement_chars=%s | suspicious_ratio=%.4f | ocr_status=%s | title=%s | organization=%s | type=%s (confidence=%.2f) | publication_date=%s | exam_date=%s | sha256=%s",
+                            "[notice:%s] text_quality=%s | bangla_chars=%s | replacement_chars=%s | suspicious_ratio=%.4f | ocr_status=%s | title=%s (confidence=%.2f) | organization=%s (confidence=%.2f) | type=%s (confidence=%.2f) | publication_date=%s | exam_date=%s | sha256=%s",
                             notice.externalNoticeId,
                             extracted.text_quality,
                             extracted.bangla_char_count,
@@ -245,7 +245,9 @@ def main() -> None:
                             extracted.suspicious_char_ratio,
                             extracted.ocr_status,
                             metadata.title,
+                            metadata.title_confidence,
                             metadata.organization,
+                            metadata.organization_confidence,
                             metadata.notice_type.value,
                             metadata.classification_confidence,
                             metadata.publication_date,
