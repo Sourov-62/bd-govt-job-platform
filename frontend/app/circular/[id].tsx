@@ -7,6 +7,7 @@ import {
   ScrollView,
   StyleSheet,
   Alert,
+  Linking,
 } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { CircularRepository } from '../../src/services/circularRepository';
@@ -188,8 +189,16 @@ export default function CircularDetailScreen() {
         </Text>
       </View>
 
+      {circular.sourceUrl ? (
+        <TouchableOpacity onPress={() => Linking.openURL(circular.sourceUrl!)}
+          style={[styles.card, { backgroundColor: cardBg, borderColor: borderCol }]}>
+          <Text style={{ color: '#2563EB', fontWeight: '700' }}>Open Official Circular / PDF</Text>
+          <Text numberOfLines={2} style={{ color: textMuted, fontSize: 11, marginTop: 4 }}>{circular.sourceUrl}</Text>
+        </TouchableOpacity>
+      ) : null}
+
       <Text style={[styles.label, { color: textPrimary }]}>
-        Personal Notes (User ID, Password, Roll, Exam Center)
+        Personal Notes (Roll, Exam Center, Application Reference)
       </Text>
       <TextInput
         value={notes}
