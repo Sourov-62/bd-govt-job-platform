@@ -9,6 +9,8 @@ async function getNativeNotifications() {
     Notifications.setNotificationHandler({
       handleNotification: async () => ({
         shouldShowAlert: true,
+        shouldShowBanner: true,
+        shouldShowList: true,
         shouldPlaySound: true,
         shouldSetBadge: false,
       }),
@@ -41,6 +43,9 @@ export async function scheduleReminder(
 
   return Notifications.scheduleNotificationAsync({
     content: { title, body, sound: true },
-    trigger: { date: target },
+    trigger: {
+      type: Notifications.SchedulableTriggerInputTypes.DATE,
+      date: target,
+    },
   });
 }
