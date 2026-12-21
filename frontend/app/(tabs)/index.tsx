@@ -36,7 +36,7 @@ function statusLabel(value?: ApplicationStatus): string {
 export default function DashboardScreen() {
   const router = useRouter();
   const { width } = useWindowDimensions();
-  const { user } = useAuth();
+  const { user, isAdmin } = useAuth();
   const { isDark } = useAppSettings();
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState<'ALL' | CircularCategory>('ALL');
@@ -193,9 +193,11 @@ export default function DashboardScreen() {
               <Text style={{ color: c.muted, fontSize: 11, marginTop: 3 }}>Circular, Grade, Deadline, Exam Date & Syllabus Monitor</Text>
             </View>
           </View>
-          <Pressable onPress={() => router.push('/(tabs)/add')} style={s.addButton}>
-            <Ionicons name="add" size={18} color="#FFF" /><Text style={s.addText}>Add Circular</Text>
-          </Pressable>
+          {isAdmin ? (
+            <Pressable onPress={() => router.push('/(tabs)/add')} style={s.addButton}>
+              <Ionicons name="add" size={18} color="#FFF" /><Text style={s.addText}>Manage Circulars</Text>
+            </Pressable>
+          ) : null}
         </View>
 
         <View style={[s.syncBar, { backgroundColor: c.card, borderColor: c.border }]}>
@@ -254,7 +256,7 @@ export default function DashboardScreen() {
 
         <View style={s.resultsHeader}>
           <View><Text style={[s.sectionTitle, { color: c.text }]}>Circular Tracker Board</Text><Text style={{ color: c.muted, fontSize: 11 }}>{filtered.length} circular(s) found</Text></View>
-          <Pressable onPress={() => router.push('/(tabs)/add')} style={[s.newButton, { backgroundColor: c.greenBg }]}><Ionicons name="add" size={15} color={c.green} /><Text style={{ color: c.green, fontSize: 11, fontWeight: '800' }}>New</Text></Pressable>
+          {isAdmin ? <Pressable onPress={() => router.push('/(tabs)/add')} style={[s.newButton, { backgroundColor: c.greenBg }]}><Ionicons name="add" size={15} color={c.green} /><Text style={{ color: c.green, fontSize: 11, fontWeight: '800' }}>New</Text></Pressable> : null}
         </View>
 
         {loading ? <View style={s.loading}><ActivityIndicator size="large" color={c.green} /><Text style={{ color: c.muted, marginTop: 9 }}>Circulars are loading...</Text></View> :
@@ -263,7 +265,7 @@ export default function DashboardScreen() {
               <Ionicons name="document-text-outline" size={30} color={c.green} />
               <Text style={[s.emptyTitle, { color: c.text }]}>No Circulars Found</Text>
               <Text style={{ color: c.muted, textAlign: 'center', fontSize: 12, lineHeight: 18 }}>{items.length === 0 ? 'এখনো কোনো যাচাইকৃত Circular যোগ করা হয়নি। Add Circular থেকে তথ্য যোগ করতে পারো।' : 'Search অথবা Filter পরিবর্তন করে আবার চেষ্টা করো।'}</Text>
-              <Pressable onPress={() => router.push('/(tabs)/add')} style={s.emptyButton}><Text style={{ color: '#FFF', fontWeight: '800' }}>+ Add Circular</Text></Pressable>
+              {isAdmin ? <Pressable onPress={() => router.push('/(tabs)/add')} style={s.emptyButton}><Text style={{ color: '#FFF', fontWeight: '800' }}>+ Add Circular</Text></Pressable> : null}
             </View>
           ) : <View style={s.cards}>{filtered.map(card)}</View>}
       </ScrollView>
