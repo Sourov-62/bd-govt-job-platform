@@ -16,14 +16,12 @@ import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../src/context/AuthContext';
 import { useAppSettings } from '../../src/context/AppSettingsContext';
 import { CircularRepository } from '../../src/services/circularRepository';
-import { AppLang, ApplicationStatus, CircularDTO, PersonalTrackingDTO, ThemeMode } from '../../src/types/circular';
-
-const STATUS_ORDER: ApplicationStatus[] = ['Not Applied', 'Applied', 'Admit Downloaded', 'Exam Done'];
+import { AppLang, CircularDTO, PersonalTrackingDTO, ThemeMode } from '../../src/types/circular';
 
 export default function ProfileScreen() {
   const { width } = useWindowDimensions();
   const { user, profile, isAdmin, loginEmail, registerEmail, loginWithGoogle, saveProfile, logout } = useAuth();
-  const { themeMode, setThemeMode, isDark, lang, setLang, t } = useAppSettings();
+  const { themeMode, setThemeMode, isDark, lang, setLang } = useAppSettings();
   const [isRegister, setIsRegister] = useState(false);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -154,13 +152,6 @@ export default function ProfileScreen() {
   };
 
   const panelWidth = width >= 900 ? 760 : '100%';
-  const statusColor = (status: ApplicationStatus) => {
-    if (status === 'Applied') return palette.blue;
-    if (status === 'Admit Downloaded') return palette.amber;
-    if (status === 'Exam Done') return palette.green;
-    return palette.muted;
-  };
-
   const sectionToggle = (id: 'appearance' | 'language' | 'reminders', title: string, subtitle: string, icon: keyof typeof Ionicons.glyphMap, children: React.ReactNode) => {
     const open = expanded === id;
     return (
