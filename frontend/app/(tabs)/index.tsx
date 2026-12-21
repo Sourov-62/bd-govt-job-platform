@@ -1,5 +1,5 @@
-import React, { useCallback, useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Animated, Easing, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { CircularRepository } from '../../src/services/circularRepository';
@@ -36,6 +36,10 @@ function statusLabel(value?: ApplicationStatus): string {
 export default function DashboardScreen() {
   const router = useRouter();
   const { width } = useWindowDimensions();
+  const entrance = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    Animated.timing(entrance, { toValue: 1, duration: 420, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+  }, [entrance]);
   const { user, isAdmin } = useAuth();
   const { isDark } = useAppSettings();
   const [search, setSearch] = useState('');
@@ -181,7 +185,7 @@ export default function DashboardScreen() {
 
   return (
     <View style={[s.screen, { backgroundColor: c.page }]}>
-      <ScrollView contentContainerStyle={s.page} keyboardShouldPersistTaps="handled">
+      <Animated.ScrollView contentContainerStyle={s.page} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} style={{ opacity: entrance, transform: [{ translateY: entrance.interpolate({ inputRange: [0, 1], outputRange: [10, 0] }) }] }}> 
         <View style={s.header}>
           <View style={s.brand}>
             <View style={s.logo}><Ionicons name="document-text-outline" size={24} color="#FFF" /></View>
@@ -268,7 +272,7 @@ export default function DashboardScreen() {
               {isAdmin ? <Pressable onPress={() => router.push('/(tabs)/add')} style={s.emptyButton}><Text style={{ color: '#FFF', fontWeight: '800' }}>+ Add Circular</Text></Pressable> : null}
             </View>
           ) : <View style={s.cards}>{filtered.map(card)}</View>}
-      </ScrollView>
+      </Animated.ScrollView>
 
       {statusTarget ? (
         <View style={s.backdrop}>
