@@ -9,14 +9,19 @@ service cloud.firestore {
       return signedIn() && request.auth.uid == uid;
     }
 
+    function isAdmin() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
     function validCircular(data) {
       return data.keys().hasOnly([
-          'organization', 'postTitle', 'category', 'grade',
+          'organization', 'postTitle', 'category', 'publicationStatus', 'grade',
           'releaseDate', 'applyStartDate', 'applyDeadline',
           'admitCardDate', 'examDate', 'examType', 'syllabus',
           'sourceUrl', 'updatedAt'
         ])
-        && data.keys().hasAll(['organization', 'postTitle', 'category'])
+        && data.keys().hasAll(['organization', 'postTitle', 'category', 'publicationStatus'])
         && data.organization is string
         && data.organization.size() > 0
         && data.organization.size() <= 200
@@ -24,6 +29,7 @@ service cloud.firestore {
         && data.postTitle.size() > 0
         && data.postTitle.size() <= 200
         && data.category in ['9th-10th', 'Bank', 'Petrobangla', 'BCS-NonCadre', 'Other']
+        && data.publicationStatus in ['draft', 'published']
         && (!('grade' in data) || (data.grade is string && data.grade.size() <= 100))
         && (!('releaseDate' in data) || data.releaseDate is string)
         && (!('applyStartDate' in data) || data.applyStartDate is string)
@@ -50,12 +56,16 @@ service cloud.firestore {
         && data.updatedAt is string;
     }
 
+    match /admins/{uid} {
+      allow read: if isOwner(uid);
+      allow write: if false;
+    }
+
     match /circulars/{circularId} {
-      // Anyone may view published circulars. Only signed-in users may submit one.
-      allow read: if true;
-      allow create: if signedIn() && validCircular(request.resource.data);
-      // Editing/deleting published records is intentionally disabled until an admin role exists.
-      allow update, delete: if false;
+      allow read: if resource.data.publicationStatus == 'published' || isAdmin();
+      allow create: if isAdmin() && validCircular(request.resource.data);
+      allow update: if isAdmin() && validCircular(request.resource.data);
+      allow delete: if isAdmin();
     }
 
     match /users/{uid} {
@@ -89,7 +99,6 @@ service cloud.firestore {
       }
     }
 
-    // Deny all collections not explicitly covered above.
     match /{document=**} {
       allow read, write: if false;
     }
