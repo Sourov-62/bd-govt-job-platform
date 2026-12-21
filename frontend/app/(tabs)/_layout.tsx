@@ -2,9 +2,11 @@
 import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppSettings } from '../../src/context/AppSettingsContext';
+import { useAuth } from '../../src/context/AuthContext';
 
 export default function TabLayout() {
   const { isDark, t } = useAppSettings();
+  const { isAdmin } = useAuth();
 
   return (
     <Tabs
@@ -30,7 +32,8 @@ export default function TabLayout() {
       <Tabs.Screen
         name="add"
         options={{
-          title: t.addCircular,
+          title: 'Admin',
+          href: isAdmin ? '/(tabs)/add' : null,
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="add-circle-outline" size={size} color={color} />
           ),
