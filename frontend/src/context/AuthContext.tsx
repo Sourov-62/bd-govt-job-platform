@@ -2,8 +2,6 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 import { Platform } from 'react-native';
 import * as Google from 'expo-auth-session/providers/google';
 import * as WebBrowser from 'expo-web-browser';
-
-
 import {
   User,
   GoogleAuthProvider,
@@ -15,8 +13,6 @@ import {
   signOut,
   updateProfile,
 } from 'firebase/auth';
-
-
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { auth, db, googleProvider } from '../config/firebase';
 import { UserProfileDTO } from '../types/circular';
@@ -26,6 +22,7 @@ WebBrowser.maybeCompleteAuthSession();
 interface AuthContextType {
   user: User | null;
   profile: UserProfileDTO | null;
+  isAdmin: boolean;
   loading: boolean;
   loginEmail: (email: string, password: string) => Promise<void>;
   registerEmail: (name: string, email: string, password: string) => Promise<void>;
@@ -39,6 +36,7 @@ const AuthContext = createContext<AuthContextType | null>(null);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserProfileDTO | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
   const [loading, setLoading] = useState(true);
 
   const [, googleResponse, promptGoogleAsync] = Google.useIdTokenAuthRequest({
@@ -48,9 +46,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const ensureUserDoc = async (u: User): Promise<UserProfileDTO> => {
     const ref = doc(db, 'users', u.uid);
     const snap = await getDoc(ref);
-    if (snap.exists()) {
-      return snap.data() as UserProfileDTO;
-    }
+    if (snap.exists()) return snap.data() as UserProfileDTO;
     const defaultProfile: UserProfileDTO = {
       uid: u.uid,
       displayName: u.displayName || 'Job Aspirant',
@@ -67,22 +63,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let eventId = 0;
-
     const unsub = onAuthStateChanged(
       auth,
       async (currentUser) => {
         const thisEvent = ++eventId;
         setUser(currentUser);
         setProfile(null);
-
+        setIsAdmin(false);
         try {
           if (currentUser) {
-            const nextProfile = await ensureUserDoc(currentUser);
-            if (thisEvent === eventId) setProfile(nextProfile);
+            const [nextProfile, adminSnap] = await Promise.all([
+              ensureUserDoc(currentUser),
+              getDoc(doc(db, 'admins', currentUser.uid)),
+            ]);
+            if (thisEvent === eventId) {
+              setProfile(nextProfile);
+              setIsAdmin(adminSnap.exists());
+            }
           }
         } catch (error) {
-          // A denied/offline profile read must not leave the whole app in a loading state.
-          console.error('Could not load the signed-in user profile:', error);
+          console.error('Could not load account access:', error);
         } finally {
           if (thisEvent === eventId) setLoading(false);
         }
@@ -92,7 +92,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setLoading(false);
       }
     );
-
     return () => {
       eventId += 1;
       unsub();
@@ -115,18 +114,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const registerEmail = async (name: string, email: string, password: string) => {
     const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
-    if (name.trim()) {
-      await updateProfile(cred.user, { displayName: name.trim() });
-    }
+    if (name.trim()) await updateProfile(cred.user, { displayName: name.trim() });
     await ensureUserDoc(cred.user);
   };
 
   const loginWithGoogle = async () => {
-    if (Platform.OS === 'web') {
-      await signInWithPopup(auth, googleProvider);
-    } else {
-      await promptGoogleAsync();
-    }
+    if (Platform.OS === 'web') await signInWithPopup(auth, googleProvider);
+    else await promptGoogleAsync();
   };
 
   const saveProfile = async (patch: Partial<UserProfileDTO>) => {
@@ -142,6 +136,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = async () => {
     await signOut(auth);
+    setIsAdmin(false);
   };
 
   return (
@@ -149,6 +144,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       value={{
         user,
         profile,
+        isAdmin,
         loading,
         loginEmail,
         registerEmail,
