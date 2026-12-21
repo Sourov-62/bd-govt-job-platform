@@ -32,7 +32,7 @@ export default function TabLayout() {
         options={{
           title: 'Circulars',
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="briefcase-outline" size={size} color={color} />
+            <Ionicons name="briefcase-outline" size={size} color={color ?? '#64748B'} />
           ),
         }}
       />
@@ -42,7 +42,7 @@ export default function TabLayout() {
           title: 'Admin',
           href: isAdmin ? '/(tabs)/add' : null,
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="add-circle-outline" size={size} color={color} />
+            <Ionicons name="add-circle-outline" size={size} color={color ?? '#64748B'} />
           ),
         }}
       />
@@ -51,7 +51,7 @@ export default function TabLayout() {
         options={{
           title: 'Profile',
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="person-circle-outline" size={size} color={color} />
+            <Ionicons name="person-circle-outline" size={size} color={color ?? '#64748B'} />
           ),
         }}
       />
