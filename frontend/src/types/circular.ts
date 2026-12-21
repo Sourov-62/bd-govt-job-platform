@@ -11,6 +11,7 @@ export type ApplicationStatus =
   | 'Admit Downloaded'
   | 'Exam Done';
 
+export type PublicationStatus = 'draft' | 'published';
 export type ThemeMode = 'system' | 'light' | 'dark';
 export type AppLang = 'mix' | 'bn' | 'en';
 
@@ -19,6 +20,7 @@ export interface CircularDTO {
   organization: string;
   postTitle: string;
   category: CircularCategory;
+  publicationStatus?: PublicationStatus;
   grade?: string;
   releaseDate?: string;
   applyStartDate?: string;
