@@ -340,7 +340,7 @@ const s = StyleSheet.create({
   empty: { borderWidth: 1, borderStyle: 'dashed', borderRadius: 16, padding: 28, alignItems: 'center', gap: 9 },
   emptyTitle: { fontSize: 16, fontWeight: '800' },
   emptyButton: { marginTop: 5, backgroundColor: '#059669', borderRadius: 9, paddingHorizontal: 14, paddingVertical: 10 },
-  backdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: '#020617AA', alignItems: 'center', justifyContent: 'center', padding: 20, zIndex: 20 },
+  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: '#020617AA', alignItems: 'center', justifyContent: 'center', padding: 20, zIndex: 20 },
   modal: { width: '100%', maxWidth: 420, borderWidth: 1, borderRadius: 16, padding: 18, elevation: 12 },
   modalTitle: { fontSize: 16, fontWeight: '800', marginBottom: 5 },
   statusOption: { borderWidth: 1, borderRadius: 9, padding: 12, marginTop: 8, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
