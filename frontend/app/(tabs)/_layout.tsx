@@ -15,9 +15,16 @@ export default function TabLayout() {
         tabBarActiveTintColor: '#2563EB',
         tabBarInactiveTintColor: isDark ? '#94A3B8' : '#64748B',
         tabBarStyle: {
-          backgroundColor: isDark ? '#0F172A' : '#FFFFFF',
-          borderTopColor: isDark ? '#1E293B' : '#E2E8F0',
+          backgroundColor: isDark ? '#0B1627' : '#FFFFFF',
+          borderTopColor: isDark ? '#24364B' : '#E7ECF3',
+          borderTopWidth: 1,
+          height: 66,
+          paddingTop: 7,
+          paddingBottom: 8,
+          elevation: 12,
         },
+        tabBarLabelStyle: { fontSize: 10, fontWeight: '700', letterSpacing: 0.2 },
+        tabBarItemStyle: { paddingVertical: 1 },
       }}
     >
       <Tabs.Screen
